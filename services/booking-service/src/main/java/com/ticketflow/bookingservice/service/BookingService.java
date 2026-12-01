@@ -2,6 +2,9 @@ package com.ticketflow.bookingservice.service;
 
 import com.ticketflow.bookingservice.clients.EventClient;
 import com.ticketflow.bookingservice.clients.EventView;
+import com.ticketflow.bookingservice.clients.PaymentClient;
+import com.ticketflow.bookingservice.clients.PaymentCreateRequest;
+import com.ticketflow.bookingservice.clients.PaymentView;
 import com.ticketflow.bookingservice.dto.BookingRequest;
 import com.ticketflow.bookingservice.entities.Booking;
 import com.ticketflow.bookingservice.repos.BookingRepo;
@@ -10,7 +13,9 @@ import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -22,18 +27,48 @@ public class BookingService {
 
     private final BookingRepo repo;
     private final EventClient eventClient;
+    private final PaymentClient paymentClient;
+    private final String currency;
 
-    public BookingService(BookingRepo repo, EventClient eventClient) {
+    public BookingService(BookingRepo repo,
+                          EventClient eventClient,
+                          PaymentClient paymentClient,
+                          @Value("${ticketflow.bookings.currency:MAD}") String currency) {
         this.repo = repo;
         this.eventClient = eventClient;
+        this.paymentClient = paymentClient;
+        this.currency = currency;
     }
 
-    // Pas de @Transactional ici : on ne garde pas de transaction ouverte
-    // pendant l'attente de la réponse d'event-service. Le save() a sa propre transaction.
-    public Booking create(BookingRequest r) {
+    // Pas de @Transactional ici : on ne garde pas de transaction ouverte pendant
+    // l'attente des reponses d'event-service et de payment-service.
+    // Chaque save() a sa propre transaction.
+    public Booking create(BookingRequest r, Jwt jwt) {
         EventView event = fetchEvent(r.eventId());
-        log.info("Réservation pour l'événement {} ({})", event.id(), event.title());
-        return repo.save(new Booking(r.customerId(), r.eventId(), r.quantity()));
+        log.info("Reservation pour l'evenement {} ({})", event.id(), event.title());
+
+        Booking booking = new Booking(jwt.getSubject(), r.eventId(), r.quantity());
+        booking.applyPrice(event.price());
+        booking = repo.save(booking);
+
+        // Evenement gratuit : aucun paiement a demander, la reservation est confirmee
+        if (booking.getTotalPrice().signum() == 0) {
+            booking.confirm();
+            return repo.save(booking);
+        }
+
+        PaymentView payment;
+        try {
+            payment = paymentClient.create("Bearer " + jwt.getTokenValue(),
+                    new PaymentCreateRequest(booking.getId(), booking.getTotalPrice(), currency));
+        } catch (RuntimeException e) {
+            // Pas de fausse reservation : sans paiement cree, la reservation est annulee
+            booking.cancel();
+            repo.save(booking);
+            throw translatePaymentError(e);
+        }
+        booking.attachPayment(payment.id());
+        return repo.save(booking);
     }
 
     private EventView fetchEvent(Long eventId) {
@@ -41,32 +76,50 @@ public class BookingService {
             return eventClient.getById(eventId);
         } catch (RuntimeException e) {
             // Le circuit breaker enveloppe l'erreur d'origine (NoFallbackAvailableException) :
-            // on remonte la chaîne des causes pour retrouver la vraie exception.
+            // on remonte la chaine des causes pour retrouver la vraie exception.
             for (Throwable t = e; t != null; t = t.getCause()) {
                 if (t instanceof FeignException.NotFound) {
                     throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-                            "Événement " + eventId + " introuvable");
+                            "Evenement " + eventId + " introuvable");
                 }
                 if (t instanceof CallNotPermittedException) {
-                    log.warn("Circuit ouvert : appel à event-service refusé");
+                    log.warn("Circuit ouvert : appel a event-service refuse");
                     throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                             "event-service est temporairement indisponible (circuit ouvert)");
                 }
             }
-            log.warn("Appel à event-service en échec : {}", e.toString());
+            log.warn("Appel a event-service en echec : {}", e.toString());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "event-service est indisponible");
         }
     }
 
+    private ResponseStatusException translatePaymentError(RuntimeException e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof FeignException.Conflict) {
+                return new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Un paiement existe deja pour cette reservation");
+            }
+            if (t instanceof CallNotPermittedException) {
+                log.warn("Circuit ouvert : appel a payment-service refuse");
+                return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "payment-service est temporairement indisponible (circuit ouvert)");
+            }
+        }
+        log.warn("Appel a payment-service en echec : {}", e.toString());
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "payment-service est indisponible");
+    }
+
+    // Un client ne voit que ses reservations : celle d'un autre repond 404, comme si elle n'existait pas
     @Transactional(readOnly = true)
-    public Booking get(Long id) {
-        return repo.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+    public Booking get(Long id, String ownerId) {
+        return repo.findByIdAndOwnerId(id, ownerId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reservation introuvable"));
     }
 
     @Transactional(readOnly = true)
-    public List<Booking> listByCustomer(Long customerId) {
-        return repo.findByCustomerIdOrderByCreatedAtDesc(customerId);
+    public List<Booking> listMine(String ownerId) {
+        return repo.findByOwnerIdOrderByCreatedAtDesc(ownerId);
     }
 }
