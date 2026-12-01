@@ -19,8 +19,9 @@ public class Booking {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // "sub" du jeton Keycloak : le proprietaire vient du jeton, jamais de la requete
     @Column(nullable = false)
-    private Long customerId;
+    private String ownerId;
 
     @Column(nullable = false)
     private Long eventId;
@@ -28,12 +29,14 @@ public class Booking {
     @Column(nullable = false)
     private int quantity;
 
-    // Renseignés au TP4 à partir d'event-service (prix figé au moment de la réservation)
+    // Prix fige au moment de la reservation, copie du prix de l'evenement
     @Column(precision = 10, scale = 2)
     private BigDecimal unitPrice;
 
     @Column(precision = 10, scale = 2)
     private BigDecimal totalPrice;
+
+    private Long paymentId;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -46,18 +49,44 @@ public class Booking {
         // requis par JPA
     }
 
-    public Booking(Long customerId, Long eventId, int quantity) {
-        this.customerId = customerId;
+    public Booking(String ownerId, Long eventId, int quantity) {
+        this.ownerId = ownerId;
         this.eventId = eventId;
         this.quantity = quantity;
     }
 
+    public void applyPrice(BigDecimal unitPrice) {
+        this.unitPrice = unitPrice;
+        this.totalPrice = unitPrice.multiply(BigDecimal.valueOf(quantity));
+    }
+
+    public void attachPayment(Long paymentId) {
+        this.paymentId = paymentId;
+    }
+
+    public void confirm() {
+        requirePending();
+        this.status = BookingStatus.CONFIRMED;
+    }
+
+    public void cancel() {
+        requirePending();
+        this.status = BookingStatus.CANCELLED;
+    }
+
+    private void requirePending() {
+        if (status != BookingStatus.PENDING_PAYMENT) {
+            throw new IllegalStateException("Transition impossible depuis l'etat " + status);
+        }
+    }
+
     public Long getId() { return id; }
-    public Long getCustomerId() { return customerId; }
+    public String getOwnerId() { return ownerId; }
     public Long getEventId() { return eventId; }
     public int getQuantity() { return quantity; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public BigDecimal getTotalPrice() { return totalPrice; }
+    public Long getPaymentId() { return paymentId; }
     public BookingStatus getStatus() { return status; }
     public Instant getCreatedAt() { return createdAt; }
 }
