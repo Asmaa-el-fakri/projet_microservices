@@ -50,6 +50,8 @@ class BookingServiceTest {
 
     @Mock
     PaymentClient paymentClient;
+    @Mock
+    org.springframework.context.ApplicationEventPublisher events;
 
     BookingService service;
 
@@ -57,7 +59,7 @@ class BookingServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new BookingService(repo, eventClient, paymentClient, "MAD");
+        service = new BookingService(repo, eventClient, paymentClient, events, "MAD");
         // save() renvoie l'entite avec un identifiant, comme la base
         lenient().when(repo.save(any(Booking.class))).thenAnswer(inv -> {
             Booking b = inv.getArgument(0);

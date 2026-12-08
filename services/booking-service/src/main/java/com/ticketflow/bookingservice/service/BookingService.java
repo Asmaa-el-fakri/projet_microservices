@@ -7,6 +7,7 @@ import com.ticketflow.bookingservice.clients.PaymentCreateRequest;
 import com.ticketflow.bookingservice.clients.PaymentView;
 import com.ticketflow.bookingservice.dto.BookingRequest;
 import com.ticketflow.bookingservice.entities.Booking;
+import com.ticketflow.bookingservice.events.BookingEvent;
 import com.ticketflow.bookingservice.repos.BookingRepo;
 import feign.FeignException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
@@ -14,6 +15,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
@@ -28,21 +30,24 @@ public class BookingService {
     private final BookingRepo repo;
     private final EventClient eventClient;
     private final PaymentClient paymentClient;
+    private final ApplicationEventPublisher events;
     private final String currency;
 
     public BookingService(BookingRepo repo,
                           EventClient eventClient,
                           PaymentClient paymentClient,
+                          ApplicationEventPublisher events,
                           @Value("${ticketflow.bookings.currency:MAD}") String currency) {
         this.repo = repo;
         this.eventClient = eventClient;
         this.paymentClient = paymentClient;
+        this.events = events;
         this.currency = currency;
     }
 
     // Pas de @Transactional ici : on ne garde pas de transaction ouverte pendant
     // l'attente des reponses d'event-service et de payment-service.
-    // Chaque save() a sa propre transaction.
+    // Chaque save() a sa propre transaction : les evenements partent apres le commit.
     public Booking create(BookingRequest r, Jwt jwt) {
         EventView event = fetchEvent(r.eventId());
         log.info("Reservation pour l'evenement {} ({})", event.id(), event.title());
@@ -54,7 +59,9 @@ public class BookingService {
         // Evenement gratuit : aucun paiement a demander, la reservation est confirmee
         if (booking.getTotalPrice().signum() == 0) {
             booking.confirm();
-            return repo.save(booking);
+            booking = repo.save(booking);
+            events.publishEvent(BookingEvent.of(BookingEvent.Type.CONFIRMED, booking, null));
+            return booking;
         }
 
         PaymentView payment;
@@ -62,13 +69,16 @@ public class BookingService {
             payment = paymentClient.create("Bearer " + jwt.getTokenValue(),
                     new PaymentCreateRequest(booking.getId(), booking.getTotalPrice(), currency));
         } catch (RuntimeException e) {
-            // Pas de fausse reservation : sans paiement cree, la reservation est annulee
+            // Pas de fausse reservation : sans paiement cree, la reservation est annulee.
+            // Aucun evenement : personne n'a jamais ete informe de cette reservation.
             booking.cancel();
             repo.save(booking);
             throw translatePaymentError(e);
         }
         booking.attachPayment(payment.id());
-        return repo.save(booking);
+        booking = repo.save(booking);
+        events.publishEvent(BookingEvent.of(BookingEvent.Type.CREATED, booking, null));
+        return booking;
     }
 
     private EventView fetchEvent(Long eventId) {
