@@ -90,7 +90,23 @@ Précisions :
 - `catalogEventId` est l'identifiant de l'événement du catalogue (event-service) : le nom `eventId` est déjà pris par l'enveloppe.
 - Le prix est figé à la création de la réservation, à partir d'event-service.
 - Booking consomme `ticketflow.payment.succeeded` (réservation `CONFIRMED`) et `ticketflow.payment.failed` (réservation `CANCELLED`), avec le groupe `booking-service`.
+## booking-service : `ticketflow.booking.created`, `.confirmed` et `.cancelled`
 
+Statut : **implémenté**. Les messages sont publiés **après** l'enregistrement de la réservation en base. Clé : `bookingId`.
+
+| Événement | Topic | Quand | Contenu de `data` |
+|---|---|---|---|
+| `BookingCreated` | `ticketflow.booking.created` | la réservation payante est enregistrée et son paiement créé | `bookingId`, `catalogEventId`, `quantity`, `unitPrice`, `totalPrice`, `currency`, `customerRef` |
+| `BookingConfirmed` | `ticketflow.booking.confirmed` | le paiement a réussi, ou l'événement est gratuit | `bookingId`, `catalogEventId`, `quantity`, `customerRef` |
+| `BookingCancelled` | `ticketflow.booking.cancelled` | le paiement a échoué ou a été annulé | `bookingId`, `reason` (`PAYMENT_FAILED`) |
+
+Précisions :
+
+- `catalogEventId` est l'identifiant de l'événement du catalogue (event-service) : le nom `eventId` est déjà pris par l'enveloppe.
+- `customerRef` est le `sub` du jeton Keycloak, comme pour payment-service. Booking ne connaît pas le `customerId` du customer-service.
+- Une réservation dont la création du paiement échoue (409, 503) est annulée sans événement : aucun consommateur n'en a jamais entendu parler.
+- Booking consomme `ticketflow.payment.succeeded` (réservation `CONFIRMED`) et `ticketflow.payment.failed` (réservation `CANCELLED`), avec le groupe `booking-service`.
+- Limite connue : si Kafka est arrêté au moment de la publication, la réservation reste valide et l'événement est perdu (pas de « transactional outbox »).
 ## ticket-service : à publier (statut **proposé**)
 
 Topic `ticketflow.ticket.issued`, événement `TicketIssued` : `data` contient `ticketId`, `bookingId`, `catalogEventId`. Le code de contrôle d'un billet ne circule jamais dans un événement : il est réservé à l'API de ticket-service.
