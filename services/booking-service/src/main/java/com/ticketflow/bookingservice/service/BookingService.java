@@ -30,31 +30,43 @@ public class BookingService {
     private final BookingRepo repo;
     private final EventClient eventClient;
     private final PaymentClient paymentClient;
+    private final SeatStockService stock;
     private final ApplicationEventPublisher events;
     private final String currency;
 
     public BookingService(BookingRepo repo,
                           EventClient eventClient,
                           PaymentClient paymentClient,
+                          SeatStockService stock,
                           ApplicationEventPublisher events,
                           @Value("${ticketflow.bookings.currency:MAD}") String currency) {
         this.repo = repo;
         this.eventClient = eventClient;
         this.paymentClient = paymentClient;
+        this.stock = stock;
         this.events = events;
         this.currency = currency;
     }
 
     // Pas de @Transactional ici : on ne garde pas de transaction ouverte pendant
     // l'attente des reponses d'event-service et de payment-service.
-    // Chaque save() a sa propre transaction : les evenements partent apres le commit.
+    // Chaque operation a sa propre transaction : les evenements partent apres le commit.
     public Booking create(BookingRequest r, Jwt jwt) {
         EventView event = fetchEvent(r.eventId());
         log.info("Reservation pour l'evenement {} ({})", event.id(), event.title());
 
-        Booking booking = new Booking(jwt.getSubject(), r.eventId(), r.quantity());
-        booking.applyPrice(event.price());
-        booking = repo.save(booking);
+        // FR-008 : les places sont retenues de facon atomique, avant tout enregistrement.
+        stock.reserve(r.eventId(), r.quantity(), event.capacity());
+
+        Booking booking;
+        try {
+            booking = new Booking(jwt.getSubject(), r.eventId(), r.quantity());
+            booking.applyPrice(event.price());
+            booking = repo.save(booking);
+        } catch (RuntimeException e) {
+            stock.release(r.eventId(), r.quantity());
+            throw e;
+        }
 
         // Evenement gratuit : aucun paiement a demander, la reservation est confirmee
         if (booking.getTotalPrice().signum() == 0) {
@@ -69,10 +81,12 @@ public class BookingService {
             payment = paymentClient.create("Bearer " + jwt.getTokenValue(),
                     new PaymentCreateRequest(booking.getId(), booking.getTotalPrice(), currency));
         } catch (RuntimeException e) {
-            // Pas de fausse reservation : sans paiement cree, la reservation est annulee.
-            // Aucun evenement : personne n'a jamais ete informe de cette reservation.
+            // Pas de fausse reservation : sans paiement cree, la reservation est annulee
+            // et ses places sont rendues. Aucun evenement : personne n'a jamais ete
+            // informe de cette reservation.
             booking.cancel();
             repo.save(booking);
+            stock.release(booking.getEventId(), booking.getQuantity());
             throw translatePaymentError(e);
         }
         booking.attachPayment(payment.id());

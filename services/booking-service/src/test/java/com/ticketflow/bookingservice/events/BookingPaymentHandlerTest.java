@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import com.ticketflow.bookingservice.entities.Booking;
 import com.ticketflow.bookingservice.entities.BookingStatus;
 import com.ticketflow.bookingservice.repos.BookingRepo;
+import com.ticketflow.bookingservice.service.SeatStockService;
 import java.math.BigDecimal;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,13 +28,16 @@ class BookingPaymentHandlerTest {
     BookingRepo repo;
 
     @Mock
+    SeatStockService stock;
+
+    @Mock
     ApplicationEventPublisher events;
 
     BookingPaymentHandler handler;
 
     @BeforeEach
     void setUp() {
-        handler = new BookingPaymentHandler(repo, events);
+        handler = new BookingPaymentHandler(repo, stock, events);
     }
 
     private static Booking pendingBooking() {
@@ -52,6 +56,7 @@ class BookingPaymentHandlerTest {
 
         assertThat(b.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
         verify(repo).save(b);
+        verifyNoInteractions(stock);
         ArgumentCaptor<BookingEvent> event = ArgumentCaptor.forClass(BookingEvent.class);
         verify(events).publishEvent(event.capture());
         assertThat(event.getValue().type()).isEqualTo(BookingEvent.Type.CONFIRMED);
@@ -59,7 +64,7 @@ class BookingPaymentHandlerTest {
     }
 
     @Test
-    void failureCancelsThePendingBooking() {
+    void failureCancelsTheBookingAndReleasesItsSeats() {
         Booking b = pendingBooking();
         when(repo.findById(3L)).thenReturn(Optional.of(b));
 
@@ -67,6 +72,7 @@ class BookingPaymentHandlerTest {
 
         assertThat(b.getStatus()).isEqualTo(BookingStatus.CANCELLED);
         verify(repo).save(b);
+        verify(stock).release(2L, 1);
         ArgumentCaptor<BookingEvent> event = ArgumentCaptor.forClass(BookingEvent.class);
         verify(events).publishEvent(event.capture());
         assertThat(event.getValue().type()).isEqualTo(BookingEvent.Type.CANCELLED);
@@ -83,6 +89,7 @@ class BookingPaymentHandlerTest {
 
         assertThat(b.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
         verify(repo, never()).save(any());
+        verifyNoInteractions(stock);
         verifyNoInteractions(events);
     }
 
@@ -95,6 +102,7 @@ class BookingPaymentHandlerTest {
 
         assertThat(b.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
         verify(repo, never()).save(any());
+        verifyNoInteractions(stock);
         verifyNoInteractions(events);
     }
 
@@ -105,6 +113,7 @@ class BookingPaymentHandlerTest {
         handler.applyPaymentResult(5L, 9L, true);
 
         verify(repo, never()).save(any());
+        verifyNoInteractions(stock);
         verifyNoInteractions(events);
     }
 }

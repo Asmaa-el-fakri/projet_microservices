@@ -44,7 +44,8 @@ class BookingServiceTest {
 
     @Mock
     BookingRepo repo;
-
+    @Mock
+    SeatStockService stock;
     @Mock
     EventClient eventClient;
 
@@ -59,7 +60,7 @@ class BookingServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new BookingService(repo, eventClient, paymentClient, events, "MAD");
+        service = new BookingService(repo, eventClient, paymentClient, stock, events, "MAD");
         // save() renvoie l'entite avec un identifiant, comme la base
         lenient().when(repo.save(any(Booking.class))).thenAnswer(inv -> {
             Booking b = inv.getArgument(0);
