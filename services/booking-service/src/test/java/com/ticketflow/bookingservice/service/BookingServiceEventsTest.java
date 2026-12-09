@@ -44,6 +44,8 @@ class BookingServiceEventsTest {
 
     @Mock
     PaymentClient paymentClient;
+    @Mock
+    SeatStockService stock;
 
     @Mock
     ApplicationEventPublisher events;
@@ -54,7 +56,7 @@ class BookingServiceEventsTest {
 
     @BeforeEach
     void setUp() {
-        service = new BookingService(repo, eventClient, paymentClient, events, "MAD");
+        service = new BookingService(repo, eventClient, paymentClient, stock, events, "MAD");
         lenient().when(repo.save(any(Booking.class))).thenAnswer(inv -> {
             Booking b = inv.getArgument(0);
             if (b.getId() == null) {

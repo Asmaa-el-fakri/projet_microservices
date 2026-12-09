@@ -3,6 +3,7 @@ package com.ticketflow.bookingservice.events;
 import com.ticketflow.bookingservice.entities.Booking;
 import com.ticketflow.bookingservice.entities.BookingStatus;
 import com.ticketflow.bookingservice.repos.BookingRepo;
+import com.ticketflow.bookingservice.service.SeatStockService;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,15 +17,17 @@ public class BookingPaymentHandler {
     private static final Logger log = LoggerFactory.getLogger(BookingPaymentHandler.class);
 
     private final BookingRepo repo;
+    private final SeatStockService stock;
     private final ApplicationEventPublisher events;
 
-    public BookingPaymentHandler(BookingRepo repo, ApplicationEventPublisher events) {
+    public BookingPaymentHandler(BookingRepo repo, SeatStockService stock, ApplicationEventPublisher events) {
         this.repo = repo;
+        this.stock = stock;
         this.events = events;
     }
 
-    // Idempotent : un message recu deux fois, ou pour une reservation deja terminee, ne change rien
-    // et ne publie rien. L'evenement Booking* part apres le commit de cette transaction.
+    // Idempotent : un message recu deux fois, ou pour une reservation deja terminee, ne change rien,
+    // ne rend aucune place et ne publie rien. L'evenement Booking* part apres le commit.
     @Transactional
     public void applyPaymentResult(Long bookingId, Long paymentId, boolean succeeded) {
         Optional<Booking> found = repo.findById(bookingId);
@@ -46,6 +49,7 @@ public class BookingPaymentHandler {
             booking.confirm();
         } else {
             booking.cancel();
+            stock.release(booking.getEventId(), booking.getQuantity());
         }
         repo.save(booking);
         log.info("Reservation {} passee a {}", bookingId, booking.getStatus());
