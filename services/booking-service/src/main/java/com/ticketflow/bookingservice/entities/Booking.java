@@ -46,6 +46,10 @@ public class Booking {
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    // Cle envoyee par le client (en-tete Idempotency-Key) : une meme cle rejouee renvoie la meme reservation
+    @Column(length = 100)
+    private String idempotencyKey;
+
     // Verrou optimiste : deux modifications simultanees (paiement et expiration) ne s'ecrasent pas
     @Version
     private long version;
@@ -67,6 +71,15 @@ public class Booking {
 
     public void attachPayment(Long paymentId) {
         this.paymentId = paymentId;
+    }
+
+    public void useIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
+    }
+
+    // Une creation qui echoue libere sa cle : le client peut reessayer avec la meme
+    public void clearIdempotencyKey() {
+        this.idempotencyKey = null;
     }
 
     public void confirm() {
@@ -99,4 +112,5 @@ public class Booking {
     public Long getPaymentId() { return paymentId; }
     public BookingStatus getStatus() { return status; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getIdempotencyKey() { return idempotencyKey; }
 }

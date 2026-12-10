@@ -17,4 +17,6 @@ public interface BookingRepo extends JpaRepository<Booking, Long> {
 
     // Les 100 plus anciennes reservations d'un etat donne, creees avant une date limite
     List<Booking> findTop100ByStatusAndCreatedAtBeforeOrderByCreatedAtAsc(BookingStatus status, Instant cutoff);
+
+    Optional<Booking> findByOwnerIdAndIdempotencyKey(String ownerId, String idempotencyKey);
 }
