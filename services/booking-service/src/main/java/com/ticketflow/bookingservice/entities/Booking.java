@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -45,6 +46,10 @@ public class Booking {
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    // Verrou optimiste : deux modifications simultanees (paiement et expiration) ne s'ecrasent pas
+    @Version
+    private long version;
+
     protected Booking() {
         // requis par JPA
     }
@@ -72,6 +77,11 @@ public class Booking {
     public void cancel() {
         requirePending();
         this.status = BookingStatus.CANCELLED;
+    }
+
+    public void expire() {
+        requirePending();
+        this.status = BookingStatus.EXPIRED;
     }
 
     private void requirePending() {
