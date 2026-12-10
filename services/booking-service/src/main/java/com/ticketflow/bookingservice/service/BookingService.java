@@ -12,10 +12,12 @@ import com.ticketflow.bookingservice.repos.BookingRepo;
 import feign.FeignException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class BookingService {
 
     private static final Logger log = LoggerFactory.getLogger(BookingService.class);
+
+    private static final int MAX_KEY_LENGTH = 100;
 
     private final BookingRepo repo;
     private final EventClient eventClient;
@@ -48,10 +52,24 @@ public class BookingService {
         this.currency = currency;
     }
 
+    public Booking create(BookingRequest r, Jwt jwt) {
+        return create(r, jwt, null);
+    }
+
     // Pas de @Transactional ici : on ne garde pas de transaction ouverte pendant
     // l'attente des reponses d'event-service et de payment-service.
     // Chaque operation a sa propre transaction : les evenements partent apres le commit.
-    public Booking create(BookingRequest r, Jwt jwt) {
+    public Booking create(BookingRequest r, Jwt jwt, String idempotencyKey) {
+        String key = normalizeKey(idempotencyKey);
+
+        // Requete rejouee : on renvoie la reservation deja creee, sans rien retenir de nouveau.
+        if (key != null) {
+            Optional<Booking> previous = repo.findByOwnerIdAndIdempotencyKey(jwt.getSubject(), key);
+            if (previous.isPresent()) {
+                return replay(previous.get(), r);
+            }
+        }
+
         EventView event = fetchEvent(r.eventId());
         log.info("Reservation pour l'evenement {} ({})", event.id(), event.title());
 
@@ -61,8 +79,18 @@ public class BookingService {
         Booking booking;
         try {
             booking = new Booking(jwt.getSubject(), r.eventId(), r.quantity());
+            booking.useIdempotencyKey(key);
             booking.applyPrice(event.price());
             booking = repo.save(booking);
+        } catch (DataIntegrityViolationException e) {
+            // Deux requetes simultanees avec la meme cle : l'index unique n'en laisse passer qu'une.
+            stock.release(r.eventId(), r.quantity());
+            if (key != null) {
+                return repo.findByOwnerIdAndIdempotencyKey(jwt.getSubject(), key)
+                        .map(winner -> replay(winner, r))
+                        .orElseThrow(() -> e);
+            }
+            throw e;
         } catch (RuntimeException e) {
             stock.release(r.eventId(), r.quantity());
             throw e;
@@ -81,10 +109,11 @@ public class BookingService {
             payment = paymentClient.create("Bearer " + jwt.getTokenValue(),
                     new PaymentCreateRequest(booking.getId(), booking.getTotalPrice(), currency));
         } catch (RuntimeException e) {
-            // Pas de fausse reservation : sans paiement cree, la reservation est annulee
-            // et ses places sont rendues. Aucun evenement : personne n'a jamais ete
-            // informe de cette reservation.
+            // Pas de fausse reservation : sans paiement cree, la reservation est annulee,
+            // ses places sont rendues et sa cle est liberee (le client peut reessayer).
+            // Aucun evenement : personne n'a jamais ete informe de cette reservation.
             booking.cancel();
+            booking.clearIdempotencyKey();
             repo.save(booking);
             stock.release(booking.getEventId(), booking.getQuantity());
             throw translatePaymentError(e);
@@ -93,6 +122,28 @@ public class BookingService {
         booking = repo.save(booking);
         events.publishEvent(BookingEvent.of(BookingEvent.Type.CREATED, booking, null));
         return booking;
+    }
+
+    private static String normalizeKey(String key) {
+        if (key == null || key.isBlank()) {
+            return null;
+        }
+        String trimmed = key.trim();
+        if (trimmed.length() > MAX_KEY_LENGTH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Idempotency-Key trop longue (" + MAX_KEY_LENGTH + " caracteres maximum)");
+        }
+        return trimmed;
+    }
+
+    // Meme cle et meme requete : meme reservation. Meme cle et autre requete : erreur.
+    private Booking replay(Booking existing, BookingRequest r) {
+        if (!existing.getEventId().equals(r.eventId()) || existing.getQuantity() != r.quantity()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Cette cle d'idempotence a deja servi pour une autre requete");
+        }
+        log.info("Requete rejouee : la reservation {} est renvoyee, rien n'est cree", existing.getId());
+        return existing;
     }
 
     private EventView fetchEvent(Long eventId) {
