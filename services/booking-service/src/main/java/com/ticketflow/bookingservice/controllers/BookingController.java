@@ -2,6 +2,7 @@ package com.ticketflow.bookingservice.controllers;
 
 import com.ticketflow.bookingservice.dto.BookingRequest;
 import com.ticketflow.bookingservice.dto.BookingResponse;
+import com.ticketflow.bookingservice.service.BookingCancellationService;
 import com.ticketflow.bookingservice.service.BookingService;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -24,9 +25,11 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 public class BookingController {
 
     private final BookingService service;
+    private final BookingCancellationService cancellationService;
 
-    public BookingController(BookingService service) {
+    public BookingController(BookingService service, BookingCancellationService cancellationService) {
         this.service = service;
+        this.cancellationService = cancellationService;
     }
 
     @PostMapping
@@ -45,6 +48,13 @@ public class BookingController {
     @PreAuthorize("hasRole('CLIENT')")
     BookingResponse get(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
         return BookingResponse.from(service.get(id, jwt.getSubject()));
+    }
+
+    // Annulation d'une reservation en attente de paiement : l'identite vient du jeton
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasRole('CLIENT')")
+    BookingResponse cancel(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        return BookingResponse.from(cancellationService.cancel(id, jwt));
     }
 
     // L'identite vient du jeton : plus de parametre customerId
