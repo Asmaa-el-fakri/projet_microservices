@@ -29,12 +29,17 @@ public class SecurityConfig {
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .pathMatchers("/actuator/health/**", "/actuator/info").permitAll()
-                        // l'ordre compte : la règle la plus précise d'abord
-                        .pathMatchers("/api/events/manage", "/api/events/manage/**").hasRole("ORGANIZER")
-                        .pathMatchers(HttpMethod.GET, "/api/events", "/api/events/*").permitAll()
-                        .pathMatchers("/api/events/**").hasRole("ORGANIZER")
-                        .pathMatchers("/api/customers/me", "/api/customers/me/**").authenticated()
-                        .pathMatchers("/api/customers/**").hasRole("ADMIN")
+                        // Les règles sont évaluées sur le chemin ENTRANT, avant la réécriture
+                        // /api/v1/... vers /api/... : chaque règle couvre donc les deux préfixes.
+                        // L'ordre compte : la règle la plus précise d'abord.
+                        .pathMatchers("/api/events/manage", "/api/events/manage/**",
+                                "/api/v1/events/manage", "/api/v1/events/manage/**").hasRole("ORGANIZER")
+                        .pathMatchers(HttpMethod.GET, "/api/events", "/api/events/*",
+                                "/api/v1/events", "/api/v1/events/*").permitAll()
+                        .pathMatchers("/api/events/**", "/api/v1/events/**").hasRole("ORGANIZER")
+                        .pathMatchers("/api/customers/me", "/api/customers/me/**",
+                                "/api/v1/customers/me", "/api/v1/customers/me/**").authenticated()
+                        .pathMatchers("/api/customers/**", "/api/v1/customers/**").hasRole("ADMIN")
                         .anyExchange().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
