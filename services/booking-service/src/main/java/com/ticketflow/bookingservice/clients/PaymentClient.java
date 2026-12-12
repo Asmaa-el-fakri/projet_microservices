@@ -1,6 +1,7 @@
 package com.ticketflow.bookingservice.clients;
 
 import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -13,4 +14,8 @@ public interface PaymentClient {
     @PostMapping("/api/payments")
     PaymentView create(@RequestHeader("Authorization") String authorization,
                        @RequestBody PaymentCreateRequest request);
+
+    @PostMapping("/api/payments/{id}/cancel")
+    PaymentView cancel(@RequestHeader("Authorization") String authorization,
+                       @PathVariable("id") Long id);
 }

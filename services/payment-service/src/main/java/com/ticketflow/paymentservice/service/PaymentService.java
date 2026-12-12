@@ -49,6 +49,17 @@ public class PaymentService {
         return findOwned(id, ownerId);
     }
 
+    // Annulation demandee par le proprietaire (via booking-service). Un paiement deja termine
+    // (reussi, echoue ou annule) ne peut plus etre annule : PaymentRuleException, soit un 409.
+    // Contrairement a simulate, cette operation reste active en production.
+    @Transactional
+    public Payment cancel(Long id, String ownerId) {
+        Payment payment = findOwned(id, ownerId);
+        payment.cancel();
+        events.publishEvent(PaymentEvent.of(payment));
+        return payment;
+    }
+
     @Transactional
     public Payment simulate(Long id, String ownerId, Outcome outcome) {
         if (!simulationEnabled) {
