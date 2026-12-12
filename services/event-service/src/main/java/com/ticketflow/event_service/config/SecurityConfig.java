@@ -24,6 +24,7 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         // l'ordre compte : la règle la plus précise d'abord
                         .requestMatchers("/api/events/manage", "/api/events/manage/**").hasRole("ORGANIZER")
                         .requestMatchers(HttpMethod.GET, "/api/events", "/api/events/*").permitAll()
