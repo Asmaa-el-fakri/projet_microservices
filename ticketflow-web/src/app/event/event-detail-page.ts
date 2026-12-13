@@ -41,8 +41,8 @@ type LoadError = 'notfound' | 'unreachable' | 'other';
             <dd>{{ e.capacity }} places</dd>
           </dl>
 
-          <button type="button" disabled>Réserver</button>
-          <p class="hint">La réservation sera disponible après la mise en place de la connexion.</p>
+          <a class="book" [routerLink]="['/events', e.id, 'book']">Réserver</a>
+          <p class="hint">Une connexion est demandée pour réserver.</p>
         </article>
       }
     </main>
@@ -55,8 +55,7 @@ type LoadError = 'notfound' | 'unreachable' | 'other';
     dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1.5rem; margin: 1.5rem 0; }
     dt { font-weight: 600; }
     dd { margin: 0; }
-    button { padding: 0.6rem 1.2rem; border: 0; border-radius: 6px; background: #1d4ed8; color: #fff; font: inherit; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .book { display: inline-block; padding: 0.6rem 1.2rem; border-radius: 6px; background: #1d4ed8; color: #fff; text-decoration: none; font: inherit; }
     .hint { color: #4b5563; font-size: 0.9rem; }
     .error { color: #b91c1c; font-weight: 600; }
   `,
