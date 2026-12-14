@@ -1,3 +1,11 @@
+# Pile complète TicketFlow : docker compose -f infra/docker-compose.yml up -d
+# Les services Spring utilisent le profil "compose" (fichiers *-compose.yml de ticketflow-config).
+x-service-env: &service-env
+  SPRING_PROFILES_ACTIVE: compose
+  CONFIG_SERVER_URL: http://config-server:8888
+  SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-ticketflow_dev}
+  JAVA_TOOL_OPTIONS: "-Xmx384m -XX:+UseSerialGC"
+
 services:
   kafka:
     image: apache/kafka:4.0.0
@@ -24,42 +32,13 @@ services:
       timeout: 10s
       retries: 10
       start_period: 20s
+
   web:
     build:
       context: ../ticketflow-web
     container_name: ticketflow-web
     ports:
       - "4200:80"
-
-  customer-service:
-    build:
-      context: ..
-      dockerfile: services/customer-service/Dockerfile
-    container_name: customer-service
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      SPRING_PROFILES_ACTIVE: docker
-      CONFIG_SERVER_URL: "http://host.docker.internal:8888"
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-ticketflow_dev}
-    ports:
-      - "8081:8081"
-
-  event-service:
-    build:
-      context: ..
-      dockerfile: services/event-service/Dockerfile
-    container_name: event-service
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      SPRING_PROFILES_ACTIVE: docker
-      CONFIG_SERVER_URL: "http://host.docker.internal:8888"
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-ticketflow_dev}
-    ports:
-      - "8082:8082"
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.0.7
@@ -91,6 +70,146 @@ services:
       timeout: 3s
       retries: 10
 
+  # --- Infrastructure Spring Cloud -------------------------------------------------
+  config-server:
+    build:
+      context: ..
+      dockerfile: services/config-server/Dockerfile
+    container_name: config-server
+    environment:
+      CONFIG_GIT_URI: ${CONFIG_GIT_URI:-https://github.com/Asmaa-el-fakri/ticketflow-config.git}
+      JAVA_TOOL_OPTIONS: "-Xmx256m -XX:+UseSerialGC"
+    ports:
+      - "8888:8888"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8888'"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+
+  discovery-serveur:
+    build:
+      context: ..
+      dockerfile: services/discovery-serveur/Dockerfile
+    container_name: discovery-serveur
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -XX:+UseSerialGC"
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8761'"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+
+  gateway-api:
+    build:
+      context: ..
+      dockerfile: services/gateway-api/Dockerfile
+    container_name: gateway-api
+    depends_on:
+      config-server:
+        condition: service_healthy
+      discovery-serveur:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+    ports:
+      - "8080:8080"
+
+  # --- Services métier -------------------------------------------------------------
+  customer-service:
+    build:
+      context: ..
+      dockerfile: services/customer-service/Dockerfile
+    container_name: customer-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      discovery-serveur:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+    ports:
+      - "8081:8081"
+
+  event-service:
+    build:
+      context: ..
+      dockerfile: services/event-service/Dockerfile
+    container_name: event-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      discovery-serveur:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+    ports:
+      - "8082:8082"
+
+  booking-service:
+    build:
+      context: ..
+      dockerfile: services/booking-service/Dockerfile
+    container_name: booking-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      discovery-serveur:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+    ports:
+      - "8083:8083"
+
+  payment-service:
+    build:
+      context: ..
+      dockerfile: services/payment-service/Dockerfile
+    container_name: payment-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      discovery-serveur:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+    ports:
+      - "8084:8084"
+
+  ticket-service:
+    build:
+      context: ..
+      dockerfile: services/ticket-service/Dockerfile
+    container_name: ticket-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      discovery-serveur:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+    ports:
+      - "8086:8086"
 
 volumes:
   postgres-data:
