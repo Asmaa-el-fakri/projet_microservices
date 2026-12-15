@@ -1,19 +1,18 @@
 # TicketFlow – Contrat des événements Kafka
 
-Ce document décrit les messages échangés entre services sur Kafka. Il suit les fiches Kafka du cours (topics `ticketflow.*`, message avec `eventId`, `eventType`, `version`, `occurredAt`, `data`). Un producteur ne change pas un champ existant sans prévenir les consommateurs.
+Ce document décrit les messages échangés entre services sur Kafka. Il suit les fiches Kafka du cours (topics `ticketflow.*`, message avec `eventId`, `eventType`, `version`, `occurredAt`, `data`).
 
-Statuts : **implémenté** (déjà publié par le code), **proposé** (à valider avec la partie B ou C avant de coder).
+Statuts : **implémenté** (déjà publié par le code), **prévu** (pas encore produit).
 
 ## Règles communes
 
 - Un message est une chaîne JSON (clé et valeur en `String`). Le consommateur lit le JSON avec Jackson, sans dépendre des classes du producteur, et ignore les champs inconnus.
 - Clé du message : l'identifiant de la réservation (`bookingId`, en texte). Tous les événements d'une même réservation arrivent dans l'ordre sur la même partition.
 - Chaque topic a 3 partitions (configuration du broker).
-- Livraison « au moins une fois » : un message peut arriver deux fois. **Tout consommateur est idempotent** : il enregistre les `eventId` déjà traités (contrainte d'unicité en base) et ignore les doublons.
-- Un message illisible ou impossible à traiter, après les réessais, part dans le topic `ticketflow.notification.dlt`.
-- Un échec de Kafka ou d'un consommateur n'annule jamais une réservation ni un paiement (cahier des charges, section 3.8).
+- Livraison « au moins une fois » : un message peut arriver deux fois. **Tout consommateur est idempotent** : booking-service ignore un message pour une réservation qui n'est plus en attente, ticket-service n'émet pas deux fois les billets d'une même réservation (contrainte d'unicité en base).
+- Un échec de Kafka ou d'un consommateur n'annule jamais une réservation ni un paiement (cahier des charges, section 3.8). Un événement est publié **après** le commit de la base.
 - Évolution du schéma : on ajoute des champs, on n'en retire pas et on ne change pas leur sens. Un changement incompatible incrémente `version`.
-- Données personnelles minimisées : jamais d'e-mail, de nom ni de téléphone dans un événement.
+- Données personnelles minimisées : jamais d'e-mail, de nom ni de téléphone dans un événement. Le client est désigné par `customerRef`, le `sub` du jeton Keycloak (identifiant opaque). Le code de contrôle d'un billet ne circule jamais dans un événement.
 
 ## Enveloppe commune
 
@@ -23,11 +22,9 @@ Statuts : **implémenté** (déjà publié par le code), **proposé** (à valide
 | `eventType` | texte | nom de l'événement (`PaymentSucceeded`, …) |
 | `version` | entier | version du schéma, `1` aujourd'hui |
 | `occurredAt` | date UTC (ISO 8601) | moment du changement d'état |
-| `aggregateId` | texte | identifiant de l'objet concerné (exigence de la section 7.3, en plus de la fiche) |
-| `correlationId` | texte | `booking-<id>` : relie tous les événements d'une réservation (section 7.3, en plus de la fiche) |
+| `aggregateId` | texte | identifiant de l'objet concerné (section 7.3 du cahier des charges) |
+| `correlationId` | texte | `booking-<id>` : relie tous les événements d'une réservation |
 | `data` | objet | contenu propre à chaque événement |
-
-Les champs `aggregateId` et `correlationId` s'ajoutent à ceux de la fiche. Un consommateur qui n'en a pas besoin les ignore.
 
 ## Topics
 
@@ -35,20 +32,18 @@ Les champs `aggregateId` et `correlationId` s'ajoutent à ceux de la fiche. Un c
 |---|---|---|---|
 | `ticketflow.payment.succeeded` | payment-service | `PaymentSucceeded` | implémenté |
 | `ticketflow.payment.failed` | payment-service | `PaymentFailed` | implémenté |
-| `ticketflow.booking.cancelled` | booking-service | `BookingCancelled` | proposé (topic de la fiche) |
-| `ticketflow.booking.created` | booking-service | `BookingCreated` | proposé (hors fiche) |
-| `ticketflow.booking.confirmed` | booking-service | `BookingConfirmed` | proposé (hors fiche) |
-| `ticketflow.ticket.issued` | ticket-service | `TicketIssued` | proposé (hors fiche) |
-| `ticketflow.notification.dlt` | notification-service | messages en échec | prévu par la fiche |
+| `ticketflow.booking.created` | booking-service | `BookingCreated` | implémenté |
+| `ticketflow.booking.confirmed` | booking-service | `BookingConfirmed` | implémenté |
+| `ticketflow.booking.cancelled` | booking-service | `BookingCancelled` | implémenté |
+| `ticketflow.ticket.issued` | ticket-service | `TicketIssued` | implémenté |
+| `ticketflow.notification.dlt` | notification-service | messages en échec | prévu (service non réalisé) |
 
 ## payment-service : `ticketflow.payment.succeeded` et `ticketflow.payment.failed`
 
-Statut : **implémenté**. Le message est publié **après** l'enregistrement du paiement en base.
-
-| Événement | Topic | Quand | Contenu de `data` |
-|---|---|---|---|
-| `PaymentSucceeded` | `ticketflow.payment.succeeded` | le paiement passe en `SUCCEEDED` | `paymentId`, `bookingId`, `customerRef`, `amount`, `currency`, `reason` (vide) |
-| `PaymentFailed` | `ticketflow.payment.failed` | le paiement passe en `FAILED` ou `CANCELLED` | `paymentId`, `bookingId`, `customerRef`, `amount`, `currency`, `reason` : `FAILURE` ou `CANCELLED` |
+| Événement | Quand | Contenu de `data` |
+|---|---|---|
+| `PaymentSucceeded` | le paiement passe en `SUCCEEDED` | `paymentId`, `bookingId`, `customerRef`, `amount`, `currency`, `reason` (vide) |
+| `PaymentFailed` | le paiement passe en `FAILED` ou `CANCELLED` | `paymentId`, `bookingId`, `customerRef`, `amount`, `currency`, `reason` : `FAILURE` ou `CANCELLED` |
 
 Exemple :
 
@@ -71,55 +66,45 @@ Exemple :
 }
 ```
 
-**Différence avec l'exemple de la fiche.** La fiche met un `customerId` dans `data`. Payment-service ne connaît que l'identifiant Keycloak du client (le `sub` du jeton), pas son `customerId`. Il le publie donc sous le nom `customerRef`. Quand booking publiera `BookingCreated` avec le `customerId` de la réservation, payment-service pourra le reprendre et publier `customerId` à la place.
-
-Si Kafka est arrêté à l'instant de la publication, le paiement reste valide et l'événement est perdu (limite connue : pas de « transactional outbox »).
-
-## booking-service : à publier (statut **proposé**)
-
-Clé : `bookingId`.
-
-| Événement | Topic | Quand | Contenu de `data` |
-|---|---|---|---|
-| `BookingCreated` | `ticketflow.booking.created` | la réservation est créée en attente de paiement | `bookingId`, `catalogEventId`, `quantity`, `unitPrice`, `totalPrice`, `currency`, `customerId` |
-| `BookingConfirmed` | `ticketflow.booking.confirmed` | le paiement a réussi | `bookingId`, `catalogEventId`, `quantity`, `customerId` |
-| `BookingCancelled` | `ticketflow.booking.cancelled` | paiement échoué ou annulé, ou annulation du client | `bookingId`, `reason` |
-
-Précisions :
-
-- `catalogEventId` est l'identifiant de l'événement du catalogue (event-service) : le nom `eventId` est déjà pris par l'enveloppe.
-- Le prix est figé à la création de la réservation, à partir d'event-service.
-- Booking consomme `ticketflow.payment.succeeded` (réservation `CONFIRMED`) et `ticketflow.payment.failed` (réservation `CANCELLED`), avec le groupe `booking-service`.
 ## booking-service : `ticketflow.booking.created`, `.confirmed` et `.cancelled`
 
-Statut : **implémenté**. Les messages sont publiés **après** l'enregistrement de la réservation en base. Clé : `bookingId`.
+Clé : `bookingId`. Booking consomme `ticketflow.payment.succeeded` (réservation `CONFIRMED`) et `ticketflow.payment.failed` (réservation `CANCELLED`), avec le groupe `booking-service`.
 
-| Événement | Topic | Quand | Contenu de `data` |
-|---|---|---|---|
-| `BookingCreated` | `ticketflow.booking.created` | la réservation payante est enregistrée et son paiement créé | `bookingId`, `catalogEventId`, `quantity`, `unitPrice`, `totalPrice`, `currency`, `customerRef` |
-| `BookingConfirmed` | `ticketflow.booking.confirmed` | le paiement a réussi, ou l'événement est gratuit | `bookingId`, `catalogEventId`, `quantity`, `customerRef` |
-| `BookingCancelled` | `ticketflow.booking.cancelled` | le paiement a échoué ou a été annulé | `bookingId`, `reason` (`PAYMENT_FAILED`) |
+| Événement | Quand | Contenu de `data` |
+|---|---|---|
+| `BookingCreated` | la réservation payante est enregistrée et son paiement créé | `bookingId`, `catalogEventId`, `quantity`, `unitPrice`, `totalPrice`, `currency`, `customerRef` |
+| `BookingConfirmed` | le paiement a réussi, ou l'événement est gratuit | `bookingId`, `catalogEventId`, `quantity`, `customerRef` |
+| `BookingCancelled` | paiement échoué ou annulé, expiration, ou annulation par le client | `bookingId`, `reason` |
+
+Raisons de `BookingCancelled` : `PAYMENT_FAILED` (paiement échoué ou annulé), `EXPIRED` (aucun paiement pendant la durée de retenue, 15 minutes par défaut), `CUSTOMER` (annulation demandée par le client).
 
 Précisions :
 
 - `catalogEventId` est l'identifiant de l'événement du catalogue (event-service) : le nom `eventId` est déjà pris par l'enveloppe.
 - `customerRef` est le `sub` du jeton Keycloak, comme pour payment-service. Booking ne connaît pas le `customerId` du customer-service.
-- Une réservation dont la création du paiement échoue (409, 503) est annulée sans événement : aucun consommateur n'en a jamais entendu parler.
-- Booking consomme `ticketflow.payment.succeeded` (réservation `CONFIRMED`) et `ticketflow.payment.failed` (réservation `CANCELLED`), avec le groupe `booking-service`.
-- Limite connue : si Kafka est arrêté au moment de la publication, la réservation reste valide et l'événement est perdu (pas de « transactional outbox »).
-## ticket-service : à publier (statut **proposé**)
+- Une réservation dont la création du paiement échoue (409, 503) est annulée **sans événement** : aucun consommateur n'en a jamais entendu parler. Un événement gratuit n'émet que `BookingConfirmed`.
+- Si Kafka est arrêté au moment de la publication, la réservation reste valide et l'événement est perdu (pas de « transactional outbox »).
 
-Topic `ticketflow.ticket.issued`, événement `TicketIssued` : `data` contient `ticketId`, `bookingId`, `catalogEventId`. Le code de contrôle d'un billet ne circule jamais dans un événement : il est réservé à l'API de ticket-service.
+## ticket-service : `ticketflow.ticket.issued`
+
+ticket-service consomme `ticketflow.booking.confirmed` (groupe `ticket-service`) et crée **un billet par place**. Il publie **un seul** `TicketIssued` par réservation.
+
+| Événement | Quand | Contenu de `data` |
+|---|---|---|
+| `TicketIssued` | les billets d'une réservation viennent d'être créés | `bookingId`, `catalogEventId`, `quantity`, `ticketIds`, `customerRef` |
+
+Le code de contrôle des billets n'est jamais dans l'événement : il n'est visible que de son propriétaire, par l'API de ticket-service.
 
 ## Chaîne d'une réservation
 
 ```
-booking-service  --ticketflow.booking.created-->     payment-service
-payment-service  --ticketflow.payment.succeeded-->   booking-service
-booking-service  --ticketflow.booking.confirmed-->   ticket-service, notification-service
-ticket-service   --ticketflow.ticket.issued-->       notification-service
-payment-service  --ticketflow.payment.failed-->      booking-service (annulation), notification-service
-booking-service  --ticketflow.booking.cancelled-->   notification-service
+booking-service  --(appel Feign, jeton du client)-->  payment-service   création du paiement
+booking-service  --ticketflow.booking.created-->      (consommateurs éventuels)
+payment-service  --ticketflow.payment.succeeded-->    booking-service   réservation CONFIRMED
+payment-service  --ticketflow.payment.failed-->       booking-service   réservation CANCELLED
+booking-service  --ticketflow.booking.confirmed-->    ticket-service    émission des billets
+ticket-service   --ticketflow.ticket.issued-->        (consommateurs éventuels)
+booking-service  --ticketflow.booking.cancelled-->    (consommateurs éventuels)
 ```
 
 ## Adresses du broker
