@@ -126,7 +126,23 @@ check "un client ne contrôle pas un billet" 403 "$(http -H "$C1" "$API/tickets/
 check "l'organisateur contrôle le billet" 200 "$(http -H "$OT" "$API/tickets/verify/$CODE")"
 check "billet utilisé à l'entrée" 200 "$(http -X PATCH -H "$OT" "$API/tickets/$TID/use")"
 check "billet déjà utilisé refusé" 409 "$(http -X PATCH -H "$OT" "$API/tickets/$TID/use")"
-
+section "7b. Notifications (Kafka)"
+wait_notification() { # idReservation typeEvenement : attend 20 s au plus
+  local i
+  for i in $(seq 1 20); do
+    if curl -s -H "$C1" "$API/notifications" | grep -q "\"eventType\":\"$2\",\"bookingId\":$1,"; then echo found; return; fi
+    sleep 1
+  done
+  echo missing
+}
+check "notification de confirmation reçue" found "$(wait_notification "$BID" BookingConfirmed)"
+check "notification des billets reçue" found "$(wait_notification "$BID" TicketIssued)"
+if curl -s -H "$C2" "$API/notifications" | grep -q "\"bookingId\":$BID,"; then
+  ko "client2 voit une notification de client1"
+else
+  ok "client2 ne voit pas les notifications de client1"
+fi
+check "notifications sans jeton" 401 "$(http "$API/notifications")"
 section "8. Documentation OpenAPI des services"
 for p in 8081:customer 8082:event 8083:booking 8084:payment 8086:ticket; do
   check "OpenAPI ${p#*:}-service" 200 "$(http "http://localhost:${p%%:*}/v3/api-docs")"

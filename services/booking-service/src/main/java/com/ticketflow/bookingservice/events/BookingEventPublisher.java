@@ -105,7 +105,10 @@ public class BookingEventPublisher {
                 data.put("quantity", e.quantity());
                 data.put("customerRef", e.customerRef());
             }
-            case CANCELLED -> data.put("reason", e.reason());
+            case CANCELLED -> {
+                data.put("reason", e.reason());
+                data.put("customerRef", e.customerRef());
+            }
         }
         return new Message(UUID.randomUUID().toString(), eventType, SCHEMA_VERSION, Instant.now(),
                 String.valueOf(e.bookingId()), "booking-" + e.bookingId(), data);

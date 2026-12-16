@@ -22,6 +22,13 @@
         <java.version>21</java.version>
         <spring-cloud.version>2025.1.2</spring-cloud.version>
     </properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
 
     <modules>
         <module>services/customer-service</module>
@@ -32,6 +39,7 @@
         <module>services/booking-service</module>
         <module>services/payment-service</module>
         <module>services/ticket-service</module>
+        <module>services/notification-service</module>
     </modules>
 
     <dependencyManagement>

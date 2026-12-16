@@ -210,6 +210,24 @@ services:
       <<: *service-env
     ports:
       - "8086:8086"
+  notification-service:
+    build:
+      context: ..
+      dockerfile: services/notification-service/Dockerfile
+    container_name: notification-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      discovery-serveur:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+    ports:
+      - "8085:8085"
 
 volumes:
   postgres-data:
