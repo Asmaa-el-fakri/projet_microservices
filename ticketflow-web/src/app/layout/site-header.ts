@@ -14,6 +14,7 @@ import { AuthService } from '../auth/auth.service';
           @if (auth.hasRole('CLIENT')) {
             <a routerLink="/bookings" routerLinkActive="active">Mes réservations</a>
             <a routerLink="/tickets" routerLinkActive="active">Mes billets</a>
+            <a routerLink="/notifications" routerLinkActive="active">Notifications</a>
           }
           <a routerLink="/profile" routerLinkActive="active">Mon profil</a>
           @if (auth.hasRole('ORGANIZER')) {
