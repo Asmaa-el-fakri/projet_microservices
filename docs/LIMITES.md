@@ -11,7 +11,7 @@
 ## Limites fonctionnelles
 
 - **Paiement tardif** : un paiement réussi après l'expiration d'une réservation n'est pas remboursé automatiquement. **Remboursement** et **annulation d'une réservation confirmée** (FR-012) ne sont pas réalisés ; seule l'annulation d'une réservation en attente l'est.
-- **Notifications (FR-014)** : le service de notification n'est pas réalisé. Les événements nécessaires sont publiés sur Kafka ; le topic d'échec `ticketflow.notification.dlt` est prévu.
+- **Notifications (FR-014)** : version minimale. Le service crée une notification **dans l'application** pour le client concerné (réservation, paiement, billets), avec idempotence et file d'échec. L'envoi par e-mail n'est pas réalisé : les événements ne contiennent pas d'adresse (minimisation des données), il faudrait retrouver l'e-mail dans customer-service par un appel interne authentifié. Pas de rappels avant l'événement, pas de préférences ni de désabonnement.
 - **Assistant IA, serveur MCP et Telegram (FR-015 à FR-019, FR-024)** : non réalisés.
 - **Rapports (FR-023)** et **liaison Telegram** : non réalisés.
 - **Catégories de billets** : une seule catégorie de prix par événement.
@@ -27,7 +27,7 @@
 
 1. Compte de service pour les appels internes ; suppression de la transmission du jeton du client.
 2. Outbox transactionnelle pour la publication des événements.
-3. Service de notification (consommation de `ticketflow.booking.*`, `payment.*` et `ticket.issued`, avec réessais et file d'échec).
+3. Notification par e-mail (adaptateur SMTP, adresse retrouvée par un appel interne à customer-service), rappels et préférences.
 4. Remboursement et annulation d'une réservation confirmée, avec annulation des billets.
 5. Assistant conversationnel : serveur MCP avec outils publics en lecture, adaptateur LLM interchangeable, Telegram.
 6. Tests d'intégration (Testcontainers) et intégration continue.

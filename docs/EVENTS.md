@@ -9,7 +9,8 @@ Statuts : **implémenté** (déjà publié par le code), **prévu** (pas encore 
 - Un message est une chaîne JSON (clé et valeur en `String`). Le consommateur lit le JSON avec Jackson, sans dépendre des classes du producteur, et ignore les champs inconnus.
 - Clé du message : l'identifiant de la réservation (`bookingId`, en texte). Tous les événements d'une même réservation arrivent dans l'ordre sur la même partition.
 - Chaque topic a 3 partitions (configuration du broker).
-- Livraison « au moins une fois » : un message peut arriver deux fois. **Tout consommateur est idempotent** : booking-service ignore un message pour une réservation qui n'est plus en attente, ticket-service n'émet pas deux fois les billets d'une même réservation (contrainte d'unicité en base).
+- Livraison « au moins une fois » : un message peut arriver deux fois. **Tout consommateur est idempotent** : booking-service ignore un message pour une réservation qui n'est plus en attente, ticket-service n'émet pas deux fois les billets d'une même réservation, notification-service ne crée qu'une notification par `eventId` (contraintes d'unicité en base).
+- Un message illisible ou qui viole le contrat est copié tel quel, avec sa clé, dans `ticketflow.notification.dlt` par notification-service, pour analyse.
 - Un échec de Kafka ou d'un consommateur n'annule jamais une réservation ni un paiement (cahier des charges, section 3.8). Un événement est publié **après** le commit de la base.
 - Évolution du schéma : on ajoute des champs, on n'en retire pas et on ne change pas leur sens. Un changement incompatible incrémente `version`.
 - Données personnelles minimisées : jamais d'e-mail, de nom ni de téléphone dans un événement. Le client est désigné par `customerRef`, le `sub` du jeton Keycloak (identifiant opaque). Le code de contrôle d'un billet ne circule jamais dans un événement.
@@ -36,7 +37,7 @@ Statuts : **implémenté** (déjà publié par le code), **prévu** (pas encore 
 | `ticketflow.booking.confirmed` | booking-service | `BookingConfirmed` | implémenté |
 | `ticketflow.booking.cancelled` | booking-service | `BookingCancelled` | implémenté |
 | `ticketflow.ticket.issued` | ticket-service | `TicketIssued` | implémenté |
-| `ticketflow.notification.dlt` | notification-service | messages en échec | prévu (service non réalisé) |
+| `ticketflow.notification.dlt` | notification-service | messages invalides ou illisibles | implémenté |
 
 ## payment-service : `ticketflow.payment.succeeded` et `ticketflow.payment.failed`
 
@@ -74,7 +75,7 @@ Clé : `bookingId`. Booking consomme `ticketflow.payment.succeeded` (réservatio
 |---|---|---|
 | `BookingCreated` | la réservation payante est enregistrée et son paiement créé | `bookingId`, `catalogEventId`, `quantity`, `unitPrice`, `totalPrice`, `currency`, `customerRef` |
 | `BookingConfirmed` | le paiement a réussi, ou l'événement est gratuit | `bookingId`, `catalogEventId`, `quantity`, `customerRef` |
-| `BookingCancelled` | paiement échoué ou annulé, expiration, ou annulation par le client | `bookingId`, `reason` |
+| `BookingCancelled` | paiement échoué ou annulé, expiration, ou annulation par le client | `bookingId`, `reason`, `customerRef` |
 
 Raisons de `BookingCancelled` : `PAYMENT_FAILED` (paiement échoué ou annulé), `EXPIRED` (aucun paiement pendant la durée de retenue, 15 minutes par défaut), `CUSTOMER` (annulation demandée par le client).
 
@@ -95,16 +96,26 @@ ticket-service consomme `ticketflow.booking.confirmed` (groupe `ticket-service`)
 
 Le code de contrôle des billets n'est jamais dans l'événement : il n'est visible que de son propriétaire, par l'API de ticket-service.
 
+## notification-service : consommation et `ticketflow.notification.dlt`
+
+notification-service consomme les six topics ci-dessus (groupe `notification-service`) et crée **une notification dans l'application** pour le client désigné par `data.customerRef`.
+
+- Idempotent : une contrainte d'unicité sur `eventId` empêche deux notifications pour le même message.
+- Un `eventType` sans notification associée est ignoré.
+- Une enveloppe qui viole le contrat (`eventId`, `eventType`, `data` ou `customerRef` manquant) ou un message illisible est copié, avec sa clé, dans `ticketflow.notification.dlt`.
+- Aucune adresse e-mail n'est utilisée : le texte des notifications ne contient ni code de billet ni donnée personnelle.
+
 ## Chaîne d'une réservation
 
 ```
-booking-service  --(appel Feign, jeton du client)-->  payment-service   création du paiement
-booking-service  --ticketflow.booking.created-->      (consommateurs éventuels)
-payment-service  --ticketflow.payment.succeeded-->    booking-service   réservation CONFIRMED
-payment-service  --ticketflow.payment.failed-->       booking-service   réservation CANCELLED
-booking-service  --ticketflow.booking.confirmed-->    ticket-service    émission des billets
-ticket-service   --ticketflow.ticket.issued-->        (consommateurs éventuels)
-booking-service  --ticketflow.booking.cancelled-->    (consommateurs éventuels)
+booking-service  --(appel Feign, jeton du client)-->  payment-service    création du paiement
+booking-service  --ticketflow.booking.created-->      notification-service
+payment-service  --ticketflow.payment.succeeded-->    booking-service (réservation CONFIRMED), notification-service
+payment-service  --ticketflow.payment.failed-->       booking-service (réservation CANCELLED), notification-service
+booking-service  --ticketflow.booking.confirmed-->    ticket-service (émission des billets), notification-service
+ticket-service   --ticketflow.ticket.issued-->        notification-service
+booking-service  --ticketflow.booking.cancelled-->    notification-service
+notification-service --ticketflow.notification.dlt--> (analyse des messages invalides)
 ```
 
 ## Adresses du broker
