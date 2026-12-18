@@ -4,7 +4,7 @@ x-service-env: &service-env
   SPRING_PROFILES_ACTIVE: compose
   CONFIG_SERVER_URL: http://config-server:8888
   SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-ticketflow_dev}
-  JAVA_TOOL_OPTIONS: "-Xmx384m -XX:+UseSerialGC"
+  JAVA_TOOL_OPTIONS: "-Xmx512m -XX:+UseSerialGC"
 
 services:
   kafka:
