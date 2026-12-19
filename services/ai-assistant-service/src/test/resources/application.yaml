@@ -1,0 +1,15 @@
+spring:
+  application:
+    name: ai-assistant-service
+  cloud:
+    config:
+      enabled: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: http://localhost:8180/realms/ticketflow/protocol/openid-connect/certs
+
+eureka:
+  client:
+    enabled: false

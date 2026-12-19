@@ -28,6 +28,8 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        // Webhook Telegram : pas de jeton Keycloak, ai-assistant-service vérifie le secret Telegram
+                        .pathMatchers(HttpMethod.POST, "/webhooks/telegram").permitAll()
                         .pathMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         // Les règles sont évaluées sur le chemin ENTRANT, avant la réécriture
                         // /api/v1/... vers /api/... : chaque règle couvre donc les deux préfixes.
