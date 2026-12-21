@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 # Scénario de démonstration TicketFlow, de bout en bout : catalogue, réservation, paiement simulé,
-# billets (Kafka), annulation, idempotence, notifications, isolation entre clients, contrôle à l'entrée.
+# billets (Kafka), annulation, idempotence, notifications, isolation entre clients, contrôle à l'entrée,
+# assistant (outils MCP, webhook Telegram, canal web).
 # Usage (Git Bash, pile démarrée avec docker compose) : bash scripts/demo.sh
 # Le script attend d'abord (4 minutes au plus) que tous les services soient enregistrés dans Eureka et
-# que le Gateway route vers eux. Comptes de démonstration fictifs (realm Keycloak importé).
+# que le Gateway route vers eux. Comptes et clés de démonstration fictifs (realm Keycloak importé,
+# valeurs par défaut de infra/docker-compose.yml : MCP_API_KEY et TELEGRAM_WEBHOOK_SECRET).
 
 G=${G:-http://localhost:8080}
 API="$G/api/v1"
 KEYCLOAK=${KEYCLOAK:-http://localhost:8180}
 EUREKA=${EUREKA:-http://localhost:8761}
+MCP=${MCP:-http://localhost:8087/mcp}
+MCP_KEY=${MCP_API_KEY:-demo-mcp-key}
+TG_SECRET=${TELEGRAM_WEBHOOK_SECRET:-demo-telegram-secret}
+TG_BASE=$(( $(date +%s) * 100 ))
 J='Content-Type: application/json'
-SERVICES="GATEWAY-API CUSTOMER-SERVICE EVENT-SERVICE BOOKING-SERVICE PAYMENT-SERVICE TICKET-SERVICE NOTIFICATION-SERVICE"
+SERVICES="GATEWAY-API CUSTOMER-SERVICE EVENT-SERVICE BOOKING-SERVICE PAYMENT-SERVICE TICKET-SERVICE NOTIFICATION-SERVICE MCP-TOOL-SERVER AI-ASSISTANT-SERVICE"
 PASS=0
 FAIL=0
 
@@ -29,6 +35,15 @@ status_of() { sed -E 's/.*"status":"([A-Z_]+)".*/\1/'; }
 id_of() { sed -E 's/^\{"id":([0-9]+),.*/\1/'; }
 is_number() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 
+# Envoie une update Telegram privée (conversation 555) au webhook, par le Gateway, et affiche la réponse.
+tg() { # numeroUpdate texte
+  curl -gs -X POST -H "$J" -H "X-Telegram-Bot-Api-Secret-Token: $TG_SECRET" \
+    --data "{\"update_id\":$1,\"message\":{\"message_id\":1,\"from\":{\"id\":55,\"is_bot\":false},\"chat\":{\"id\":555,\"type\":\"private\"},\"date\":1,\"text\":\"$2\"}}" \
+    "$G/webhooks/telegram"
+}
+# Appelle directement le serveur d'outils MCP (publié sur 127.0.0.1 seulement) avec la clé de service.
+mcp() { curl -gs -X POST -H "$J" -H "X-API-Key: $MCP_KEY" --data "$1" "$MCP"; }
+
 # Attend (4 minutes au plus) que les services soient enregistrés dans Eureka.
 wait_stack() {
   local i apps missing s
@@ -46,7 +61,7 @@ wait_stack() {
 }
 # Attend (90 s au plus) que le Gateway route vers les services (il relit Eureka toutes les 30 s).
 wait_routes() {
-  local i t h e b k n
+  local i t h e b k n w
   for i in $(seq 1 18); do
     t=$(token client1 client123)
     h="Authorization: Bearer $t"
@@ -54,10 +69,11 @@ wait_routes() {
     b=$(http -H "$h" "$API/bookings")
     k=$(http -H "$h" "$API/tickets")
     n=$(http -H "$h" "$API/notifications")
-    [ "$e$b$k$n" = "200200200200" ] && return 0
+    w=$(http -X POST -H "$J" -H "X-Telegram-Bot-Api-Secret-Token: $TG_SECRET" --data "{\"update_id\":$TG_BASE}" "$G/webhooks/telegram")
+    [ "$e$b$k$n$w" = "200200200200200" ] && return 0
     sleep 5
   done
-  echo "  codes obtenus : événements=$e réservations=$b billets=$k notifications=$n"
+  echo "  codes obtenus : événements=$e réservations=$b billets=$k notifications=$n assistant=$w"
   return 1
 }
 # Crée une réservation (réessaie si l'identifiant est déjà pris côté paiement). Renvoie la réponse JSON.
@@ -104,7 +120,7 @@ wait_notification() { # idReservation typeEvenement
 
 section "0. Attente de la pile (4 minutes au plus)"
 if wait_stack; then
-  echo "  les 7 services sont enregistrés dans Eureka"
+  echo "  les 9 services sont enregistrés dans Eureka"
 else
   echo "  Arrêt : la pile n'est pas prête. Voir : docker compose -f infra/docker-compose.yml ps"
   exit 1
@@ -202,8 +218,37 @@ else
 fi
 check "notifications sans jeton" 401 "$(http "$API/notifications")"
 
+section "7c. Assistant : outils MCP, webhook Telegram, canal web"
+TOOLS=$(mcp '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+if echo "$TOOLS" | grep -q search_public_events && echo "$TOOLS" | grep -q get_public_event; then
+  ok "outils MCP listés (recherche et détail, en lecture)"
+else
+  ko "outils MCP absents : ${TOOLS:0:120}"
+fi
+check "MCP sans clé de service" 401 "$(http -X POST -H "$J" --data '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$MCP")"
+check "MCP depuis un navigateur (en-tête Origin)" 403 \
+  "$(http -X POST -H "$J" -H "X-API-Key: $MCP_KEY" -H "Origin: http://evil.example" --data '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$MCP")"
+R=$(mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_public_events","arguments":{"customerId":1}}}')
+if echo "$R" | grep -q '"isError":true'; then ok "MCP refuse un argument interdit (customerId)"; else ko "MCP a accepté customerId : ${R:0:120}"; fi
+R=$(mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_public_event","arguments":{"id":99999999}}}')
+if echo "$R" | grep -q '"isError":true'; then ok "MCP : événement inconnu signalé comme erreur d'outil"; else ko "MCP : réponse inattendue ${R:0:120}"; fi
+
+R=$(tg $((TG_BASE + 1)) "evenements a Casablanca")
+if echo "$R" | grep -q '"method":"sendMessage"'; then ok "Telegram : réponse à une recherche d'événements"; else ko "Telegram : réponse inattendue ${R:0:120}"; fi
+R=$(tg $((TG_BASE + 2)) "je veux reserver 2 places")
+if echo "$R" | grep -q "ni payer"; then ok "Telegram : refus de réserver, payer ou annuler (FR-018)"; else ko "Telegram : pas de refus ${R:0:120}"; fi
+tg $((TG_BASE + 3)) "aide" > /dev/null
+check "Telegram : la même update renvoyée est acquittée sans réponse" "{}" "$(tg $((TG_BASE + 3)) "aide")"
+check "Telegram : mauvais secret" 401 \
+  "$(http -X POST -H "$J" -H "X-Telegram-Bot-Api-Secret-Token: autre" --data '{"update_id":1}' "$G/webhooks/telegram")"
+check "Telegram : sans secret" 401 "$(http -X POST -H "$J" --data '{"update_id":1}' "$G/webhooks/telegram")"
+
+check "assistant web : réponse avec jeton" 200 \
+  "$(http -X POST -H "$C1" -H "$J" --data '{"message":"evenements a Rabat"}' "$API/assistant/chat")"
+check "assistant web : sans jeton" 401 "$(http -X POST -H "$J" --data '{"message":"bonjour"}' "$API/assistant/chat")"
+
 section "8. Documentation OpenAPI des services"
-for p in 8081:customer 8082:event 8083:booking 8084:payment 8085:notification 8086:ticket; do
+for p in 8081:customer 8082:event 8083:booking 8084:payment 8085:notification 8086:ticket 8088:assistant; do
   check "OpenAPI ${p#*:}-service" 200 "$(http "http://localhost:${p%%:*}/v3/api-docs")"
 done
 
