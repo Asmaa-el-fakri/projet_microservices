@@ -37,3 +37,4 @@
 4. Remboursement et annulation d'une réservation confirmée, avec annulation des billets.
 5. Assistant : adaptateur vers un fournisseur LLM cloud, liaison de compte Telegram par code à usage unique, outils MCP en lecture sur les réservations du client lié, mémoire persistante avec durée de conservation.
 6. Tests d'intégration (Testcontainers) et intégration continue.
+7. - **Audit** : les lignes d'audit ne sont que dans les journaux des conteneurs : pas de stockage durable ni d'agrégation centrale. Une requête refusée par les règles d'URL de Spring Security (jeton absent, rôle insuffisant) n'arrive pas jusqu'au filtre d'audit ; seules les opérations qui ont passé ces règles, et les refus décidés plus loin, sont journalisés. Seuls event-service, customer-service et ticket-service sont audités. L'identifiant de corrélation n'est pas propagé par le Gateway entre les services.
