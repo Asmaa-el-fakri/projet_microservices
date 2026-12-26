@@ -79,3 +79,9 @@ Le modèle de langage n'a **aucun accès réseau** : il ne voit ni les services,
 ## Déploiement
 
 `docker compose -f infra/docker-compose.yml up -d` démarre toute la pile (Config Server, Eureka, Gateway, services, Kafka, Keycloak, PostgreSQL, frontend). Les services Spring utilisent le profil `compose` (fichiers `*-compose.yml` de `ticketflow-config`). Scénario de démonstration : `bash scripts/demo.sh`.
+
+## Audit et supervision
+
+- **Audit (FR-020)** : event-service, customer-service et ticket-service journalisent chaque opération qui modifie des données, et le contrôle d'un billet, dans le journal `AUDIT` : `AUDIT time=… actor=<sub du jeton> roles=… action=<méthode> resource=<chemin> status=… correlationId=…`. Jamais de jeton, de corps de requête, de paramètre d'URL ni de code de billet (les segments de 24 caractères ou plus sont masqués). Consultation : `docker logs <service>` (par exemple `docker logs event-service | findstr AUDIT`).
+- **Corrélation** : l'en-tête `X-Correlation-Id` est repris s'il est valide, sinon généré, et renvoyé dans la réponse.
+- **Santé (FR-021)** : `/actuator/health` et `/actuator/info` sont publics et sans détail. Les détails de santé ne sont montrés qu'aux utilisateurs autorisés. Les routes internes du Gateway ne sont pas exposées. Le circuit breaker de booking-service reste lisible (`/actuator/circuitbreakers`) pour la démonstration de la résilience.
