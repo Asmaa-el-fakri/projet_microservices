@@ -81,6 +81,16 @@
       "enabled": true,
       "credentials": [{ "type": "password", "value": "admin123", "temporary": false }],
       "realmRoles": ["default-roles-ticketflow", "ADMIN"]
+    },
+    {
+      "username": "client2",
+      "email": "client2@ticketflow.test",
+      "emailVerified": true,
+      "firstName": "Client",
+      "lastName": "client2",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "client223", "temporary": false }],
+      "realmRoles": ["default-roles-ticketflow", "CLIENT"]
     }
   ]
 }

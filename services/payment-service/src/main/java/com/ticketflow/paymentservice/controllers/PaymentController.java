@@ -44,6 +44,13 @@ public class PaymentController {
         return PaymentResponse.from(service.get(id, jwt.getSubject()));
     }
 
+    // Appelee par booking-service avec le jeton du client. Non exposee par le Gateway.
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasRole('CLIENT')")
+    PaymentResponse cancel(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        return PaymentResponse.from(service.cancel(id, jwt.getSubject()));
+    }
+
     @PostMapping("/{id}/simulate")
     @PreAuthorize("hasRole('CLIENT')")
     PaymentResponse simulate(@PathVariable Long id,

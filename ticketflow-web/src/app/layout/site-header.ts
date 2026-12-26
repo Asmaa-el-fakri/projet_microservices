@@ -11,6 +11,12 @@ import { AuthService } from '../auth/auth.service';
       <nav aria-label="Navigation principale" class="nav">
         <a routerLink="/events" routerLinkActive="active">Événements</a>
         @if (auth.authenticated()) {
+          @if (auth.hasRole('CLIENT')) {
+            <a routerLink="/bookings" routerLinkActive="active">Mes réservations</a>
+            <a routerLink="/tickets" routerLinkActive="active">Mes billets</a>
+            <a routerLink="/notifications" routerLinkActive="active">Notifications</a>
+          }
+          <a routerLink="/assistant" routerLinkActive="active">Assistant</a>
           <a routerLink="/profile" routerLinkActive="active">Mon profil</a>
           @if (auth.hasRole('ORGANIZER')) {
             <a routerLink="/organizer" routerLinkActive="active">Mes événements</a>
@@ -30,7 +36,7 @@ import { AuthService } from '../auth/auth.service';
   `,
   styles: `
     .site-header { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
-    .nav { display: flex; gap: 1rem; }
+    .nav { display: flex; gap: 1rem; flex-wrap: wrap; }
     .nav a { color: #fff; text-decoration: none; padding: 0.25rem 0; border-bottom: 2px solid transparent; }
     .nav a:hover, .nav a.active { border-bottom-color: #f59e0b; }
     .user { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
