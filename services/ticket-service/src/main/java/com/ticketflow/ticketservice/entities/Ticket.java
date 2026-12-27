@@ -68,6 +68,14 @@ public class Ticket {
         this.status = TicketStatus.USED;
     }
 
+    // Annulation d'un billet valide (reservation annulee, FR-012). Un billet utilise ne s'annule pas.
+    public void cancel() {
+        if (status != TicketStatus.VALID) {
+            throw new IllegalStateException("Transition impossible depuis l'etat " + status);
+        }
+        this.status = TicketStatus.CANCELLED;
+    }
+
     public Long getId() { return id; }
     public Long getBookingId() { return bookingId; }
     public Long getCatalogEventId() { return catalogEventId; }

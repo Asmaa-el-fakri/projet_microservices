@@ -64,7 +64,13 @@ import { BookingService, bookingErrorMessage } from './booking.service';
               <p class="hint">Sans paiement, la réservation expire au bout de 15 minutes.</p>
             }
             @if (b.status === 'CONFIRMED') {
-              <p><a routerLink="/tickets">Voir mes billets</a></p>
+              <div class="actions">
+                <a class="link" routerLink="/tickets">Voir mes billets</a>
+                <button type="button" class="danger" (click)="cancel(b)" [disabled]="busy()">
+                  {{ b.totalPrice > 0 ? 'Annuler et être remboursé' : 'Annuler' }}
+                </button>
+              </div>
+              <p class="hint">Annulation possible jusqu'à 48 heures avant l'événement.</p>
             }
           </li>
         }
@@ -82,7 +88,8 @@ import { BookingService, bookingErrorMessage } from './booking.service';
     .badge[data-status='CONFIRMED'] { background: #dcfce7; color: #166534; }
     .badge[data-status='PENDING_PAYMENT'] { background: #fef9c3; color: #854d0e; }
     .badge[data-status='CANCELLED'], .badge[data-status='EXPIRED'] { background: #fee2e2; color: #991b1b; }
-    .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+    .link { color: #1d4ed8; }
     button { padding: 0.5rem 0.9rem; border: 0; border-radius: 6px; background: #1d4ed8; color: #fff; font: inherit; cursor: pointer; }
     button.secondary { background: #e5e7eb; color: #111827; }
     button.danger { background: #b91c1c; }
@@ -129,10 +136,22 @@ export class MyBookingsPage implements OnInit, OnDestroy {
   }
 
   cancel(b: Booking): void {
-    if (!confirm(`Annuler la réservation n° ${b.id} ?`)) {
+    const refund = b.status === 'CONFIRMED' && b.totalPrice > 0;
+    const question =
+      b.status === 'CONFIRMED'
+        ? refund
+          ? `Annuler la réservation n° ${b.id} ? Le paiement sera remboursé et tes billets seront annulés.`
+          : `Annuler la réservation n° ${b.id} ? Tes billets seront annulés.`
+        : `Annuler la réservation n° ${b.id} ?`;
+    if (!confirm(question)) {
       return;
     }
-    this.run(this.service.cancel(b.id), `Réservation n° ${b.id} annulée.`);
+    this.run(
+      this.service.cancel(b.id),
+      refund
+        ? `Réservation n° ${b.id} annulée : le remboursement arrive dans quelques secondes.`
+        : `Réservation n° ${b.id} annulée.`,
+    );
   }
 
   private run(call: Observable<unknown>, message: string): void {

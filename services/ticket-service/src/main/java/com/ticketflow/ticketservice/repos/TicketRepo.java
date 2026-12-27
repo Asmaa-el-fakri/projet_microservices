@@ -11,6 +11,8 @@ public interface TicketRepo extends JpaRepository<Ticket, Long> {
 
     boolean existsByBookingId(Long bookingId);
 
+    List<Ticket> findByBookingId(Long bookingId);
+
     List<Ticket> findByOwnerIdOrderByIssuedAtDesc(String ownerId);
 
     List<Ticket> findByBookingIdAndOwnerIdOrderByPlaceNumberAsc(Long bookingId, String ownerId);

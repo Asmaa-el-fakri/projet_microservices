@@ -27,7 +27,8 @@ public class BookingPaymentHandler {
     }
 
     // Idempotent : un message recu deux fois, ou pour une reservation deja terminee, ne change rien,
-    // ne rend aucune place et ne publie rien. L'evenement Booking* part apres le commit.
+    // ne rend aucune place et ne publie aucun evenement Booking*. L'evenement part apres le commit.
+    // Seule exception : un paiement REUSSI qui arrive pour une reservation expiree ou annulee est rembourse.
     @Transactional
     public void applyPaymentResult(Long bookingId, Long paymentId, boolean succeeded) {
         Optional<Booking> found = repo.findById(bookingId);
@@ -37,6 +38,7 @@ public class BookingPaymentHandler {
         }
         Booking booking = found.get();
         if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
+            requestRefundIfPaidTooLate(booking, paymentId, succeeded);
             log.info("Evenement de paiement ignore : reservation {} deja {}", bookingId, booking.getStatus());
             return;
         }
@@ -58,6 +60,18 @@ public class BookingPaymentHandler {
             events.publishEvent(BookingEvent.of(BookingEvent.Type.CONFIRMED, booking, null));
         } else {
             events.publishEvent(BookingEvent.of(BookingEvent.Type.CANCELLED, booking, "PAYMENT_FAILED"));
+        }
+    }
+
+    // Paiement arrive apres l'expiration (ou l'annulation) : le client ne doit pas payer pour rien.
+    // La demande est idempotente cote payment-service : un message rejoue ne rembourse pas deux fois.
+    private void requestRefundIfPaidTooLate(Booking booking, Long paymentId, boolean succeeded) {
+        boolean closed = booking.getStatus() == BookingStatus.EXPIRED
+                || booking.getStatus() == BookingStatus.CANCELLED;
+        if (succeeded && closed && booking.getPaymentId() != null && booking.getPaymentId().equals(paymentId)) {
+            events.publishEvent(new RefundRequest(booking.getId(), paymentId, booking.getOwnerId(), "LATE_PAYMENT"));
+            log.warn("Paiement {} recu pour la reservation {} deja {} : remboursement demande",
+                    paymentId, booking.getId(), booking.getStatus());
         }
     }
 }

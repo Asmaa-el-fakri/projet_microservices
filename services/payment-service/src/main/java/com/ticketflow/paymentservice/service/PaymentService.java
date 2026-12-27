@@ -8,6 +8,9 @@ import com.ticketflow.paymentservice.events.PaymentEvent;
 import com.ticketflow.paymentservice.exceptions.PaymentRuleException;
 import com.ticketflow.paymentservice.repos.PaymentRepo;
 import java.util.List;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -17,6 +20,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class PaymentService {
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
     private static final String DEFAULT_CURRENCY = "MAD";
 
@@ -58,6 +63,37 @@ public class PaymentService {
         payment.cancel();
         events.publishEvent(PaymentEvent.of(payment));
         return payment;
+    }
+
+    // Remboursement demande par booking-service (evenement Kafka RefundRequested) : annulation d'une
+    // reservation confirmee, ou paiement arrive apres l'expiration. Idempotent : un paiement deja rembourse,
+    // ou pas reussi, ne change pas. Les identifiants doivent correspondre (reservation et proprietaire).
+    // Renvoie true seulement si un remboursement vient d'etre effectue.
+    @Transactional
+    public boolean refundForBooking(Long paymentId, Long bookingId, String ownerId) {
+        Optional<Payment> found = repo.findById(paymentId);
+        if (found.isEmpty()) {
+            log.warn("Remboursement ignore : paiement {} introuvable", paymentId);
+            return false;
+        }
+        Payment payment = found.get();
+        if (!payment.getBookingId().equals(bookingId) || !payment.getOwnerId().equals(ownerId)) {
+            log.warn("Remboursement ignore : le paiement {} ne correspond pas a la reservation {}",
+                    paymentId, bookingId);
+            return false;
+        }
+        if (payment.getStatus() == PaymentStatus.REFUNDED) {
+            log.info("Remboursement ignore : paiement {} deja rembourse", paymentId);
+            return false;
+        }
+        if (payment.getStatus() != PaymentStatus.SUCCEEDED) {
+            log.warn("Remboursement ignore : paiement {} dans l'etat {}", paymentId, payment.getStatus());
+            return false;
+        }
+        payment.refund();
+        events.publishEvent(PaymentEvent.of(payment));
+        log.info("Paiement {} rembourse (reservation {})", paymentId, bookingId);
+        return true;
     }
 
     @Transactional

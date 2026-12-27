@@ -9,6 +9,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.ticketflow.bookingservice.clients.EventClient;
+import com.ticketflow.bookingservice.clients.EventView;
 import com.ticketflow.bookingservice.clients.PaymentClient;
 import com.ticketflow.bookingservice.entities.Booking;
 import com.ticketflow.bookingservice.repos.BookingRepo;
@@ -17,6 +19,8 @@ import feign.Request;
 import feign.RequestTemplate;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,13 +46,16 @@ class BookingCancellationServiceTest {
     @Mock
     BookingCanceller canceller;
 
+    @Mock
+    EventClient eventClient;
+
     BookingCancellationService service;
 
     private final Jwt jwt = Jwt.withTokenValue("tok").header("alg", "none").subject("user-1").build();
 
     @BeforeEach
     void setUp() {
-        service = new BookingCancellationService(repo, paymentClient, canceller);
+        service = new BookingCancellationService(repo, paymentClient, canceller, eventClient, Duration.ofHours(48));
     }
 
     private static Booking pendingBooking(Long paymentId) {
@@ -59,6 +66,17 @@ class BookingCancellationServiceTest {
             b.attachPayment(paymentId);
         }
         return b;
+    }
+
+    private static Booking confirmedBooking() {
+        Booking b = pendingBooking(9L);
+        b.confirm();
+        return b;
+    }
+
+    private static EventView event(Instant date) {
+        return new EventView(2L, "Concert Rock", "Resume", date, "Paris", "Stade", "Musique",
+                new BigDecimal("150.00"), 500, "PUBLISHED");
     }
 
     private static Request request() {
@@ -78,6 +96,7 @@ class BookingCancellationServiceTest {
         InOrder order = inOrder(paymentClient, canceller);
         order.verify(paymentClient).cancel("Bearer tok", 9L);
         order.verify(canceller).cancelPending(42L);
+        verifyNoInteractions(eventClient);
     }
 
     @Test
@@ -90,19 +109,6 @@ class BookingCancellationServiceTest {
 
         verifyNoInteractions(paymentClient);
         verify(canceller).cancelPending(42L);
-    }
-
-    @Test
-    void aConfirmedBookingCannotBeCancelledHere() {
-        Booking b = pendingBooking(9L);
-        b.confirm();
-        when(repo.findByIdAndOwnerId(42L, "user-1")).thenReturn(Optional.of(b));
-
-        assertThatThrownBy(() -> service.cancel(42L, jwt))
-                .isInstanceOfSatisfying(ResponseStatusException.class,
-                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
-
-        verifyNoInteractions(paymentClient, canceller);
     }
 
     @Test
@@ -141,7 +147,7 @@ class BookingCancellationServiceTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
 
-        verifyNoInteractions(paymentClient, canceller);
+        verifyNoInteractions(paymentClient, canceller, eventClient);
     }
 
     @Test
@@ -154,5 +160,75 @@ class BookingCancellationServiceTest {
         Booking result = service.cancel(42L, jwt);
 
         assertThat(result).isSameAs(b);
+    }
+
+    @Test
+    void aConfirmedBookingFarFromTheEventIsCancelled() {
+        Booking b = confirmedBooking();
+        when(repo.findByIdAndOwnerId(42L, "user-1")).thenReturn(Optional.of(b));
+        when(eventClient.getById(2L)).thenReturn(event(Instant.now().plus(Duration.ofDays(10))));
+        when(canceller.cancelConfirmed(42L)).thenReturn(b);
+
+        Booking result = service.cancel(42L, jwt);
+
+        assertThat(result).isSameAs(b);
+        verify(canceller).cancelConfirmed(42L);
+        verifyNoInteractions(paymentClient);
+    }
+
+    @Test
+    void aConfirmedBookingTooCloseToTheEventAnswers409() {
+        Booking b = confirmedBooking();
+        when(repo.findByIdAndOwnerId(42L, "user-1")).thenReturn(Optional.of(b));
+        when(eventClient.getById(2L)).thenReturn(event(Instant.now().plus(Duration.ofDays(1))));
+
+        assertThatThrownBy(() -> service.cancel(42L, jwt))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                    assertThat(e.getStatusCode().value()).isEqualTo(409);
+                    assertThat(e.getReason()).contains("48 heures");
+                });
+
+        verify(canceller, never()).cancelConfirmed(any());
+    }
+
+    @Test
+    void anExpiredBookingCannotBeCancelled() {
+        Booking b = pendingBooking(9L);
+        b.expire();
+        when(repo.findByIdAndOwnerId(42L, "user-1")).thenReturn(Optional.of(b));
+
+        assertThatThrownBy(() -> service.cancel(42L, jwt))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+
+        verifyNoInteractions(paymentClient, canceller, eventClient);
+    }
+
+    @Test
+    void aConfirmedBookingWhenEventServiceIsDownAnswers503() {
+        Booking b = confirmedBooking();
+        when(repo.findByIdAndOwnerId(42L, "user-1")).thenReturn(Optional.of(b));
+        when(eventClient.getById(2L)).thenThrow(
+                new FeignException.ServiceUnavailable("down", request(), new byte[0], Map.of()));
+
+        assertThatThrownBy(() -> service.cancel(42L, jwt))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(503));
+
+        verify(canceller, never()).cancelConfirmed(any());
+    }
+
+    @Test
+    void aConfirmedBookingWhoseEventIsGoneAnswers409() {
+        Booking b = confirmedBooking();
+        when(repo.findByIdAndOwnerId(42L, "user-1")).thenReturn(Optional.of(b));
+        when(eventClient.getById(2L)).thenThrow(
+                new FeignException.NotFound("nf", request(), new byte[0], Map.of()));
+
+        assertThatThrownBy(() -> service.cancel(42L, jwt))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+
+        verify(canceller, never()).cancelConfirmed(any());
     }
 }

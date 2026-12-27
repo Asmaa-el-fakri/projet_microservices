@@ -39,6 +39,9 @@ public final class NotificationTemplates {
             case "TicketIssued" -> Optional.of(new Content("Billets disponibles",
                     data.get("quantity") + " billet(s) sont disponibles pour la réservation" + ref
                             + ". Retrouve-les dans « Mes billets »."));
+            case "PaymentRefunded" -> Optional.of(new Content("Remboursement effectué",
+                    "Le paiement de " + money(data.get("amount")) + " " + text(data.get("currency"))
+                            + " pour la réservation" + ref + " a été remboursé."));
             default -> Optional.empty();
         };
     }

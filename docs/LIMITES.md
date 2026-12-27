@@ -11,7 +11,7 @@
 
 ## Limites fonctionnelles
 
-- **Paiement tardif** : un paiement réussi après l'expiration d'une réservation n'est pas remboursé automatiquement. **Remboursement** et **annulation d'une réservation confirmée** (FR-012) ne sont pas réalisés ; seule l'annulation d'une réservation en attente l'est.
+- - **Annulation et remboursement (FR-012)** : un client peut annuler une réservation confirmée jusqu'à 48 heures avant l'événement (`ticketflow.bookings.refund-deadline`). Ses places sont rendues, ses billets non utilisés sont annulés et un remboursement intégral est demandé à payment-service par un événement Kafka (`RefundRequested`). Un paiement réussi après l'expiration d'une réservation est remboursé de la même façon. Limites : remboursement intégral seulement (pas de règle partielle ni par catégorie de billet) ; remboursement simulé, sans prestataire réel ; il est asynchrone et, sans outbox, une demande publiée pendant une panne de Kafka est perdue ; un billet déjà utilisé n'est pas annulé.
 - **Notifications (FR-014)** : version minimale. Le service crée une notification **dans l'application** pour le client concerné (réservation, paiement, billets), avec idempotence et file d'échec. L'envoi par e-mail n'est pas réalisé : les événements ne contiennent pas d'adresse (minimisation des données), il faudrait retrouver l'e-mail dans customer-service par un appel interne authentifié. Pas de rappels avant l'événement, pas de préférences ni de désabonnement.
 - **Assistant (FR-015, FR-018, FR-019, FR-024)** : version minimale. Il répond aux questions sur le **catalogue public** (recherche, détail) en français et en anglais, refuse de réserver, payer ou annuler, et ne garde en mémoire que les identifiants de la dernière liste (30 minutes, effacement par `/reset`).
     - **Modèle de langage** : un modèle local à règles, sans clé ni réseau. Aucun fournisseur LLM cloud n'est branché : l'interface `AssistantModel` permet de le faire, mais cela n'a pas été réalisé ni testé.
@@ -34,7 +34,7 @@
 1. Compte de service pour les appels internes ; suppression de la transmission du jeton du client ; authentification du serveur MCP par jeton de service.
 2. Outbox transactionnelle pour la publication des événements.
 3. Notification par e-mail (adaptateur SMTP, adresse retrouvée par un appel interne à customer-service), rappels et préférences.
-4. Remboursement et annulation d'une réservation confirmée, avec annulation des billets.
+4. Remboursements partiels et règles d'annulation par catégorie de billet ; outbox pour ne jamais perdre une demande de remboursement.
 5. Assistant : adaptateur vers un fournisseur LLM cloud, liaison de compte Telegram par code à usage unique, outils MCP en lecture sur les réservations du client lié, mémoire persistante avec durée de conservation.
 6. Tests d'intégration (Testcontainers) et intégration continue.
 7. - **Audit** : les lignes d'audit ne sont que dans les journaux des conteneurs : pas de stockage durable ni d'agrégation centrale. Une requête refusée par les règles d'URL de Spring Security (jeton absent, rôle insuffisant) n'arrive pas jusqu'au filtre d'audit ; seules les opérations qui ont passé ces règles, et les refus décidés plus loin, sont journalisés. Seuls event-service, customer-service et ticket-service sont audités. L'identifiant de corrélation n'est pas propagé par le Gateway entre les services.

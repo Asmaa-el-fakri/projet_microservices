@@ -56,6 +56,24 @@ public class TicketService {
         return saved;
     }
 
+    // Reservation annulee (FR-012) : les billets encore valides sont annules ; un billet deja utilise ne l'est pas.
+    // Idempotent. Renvoie le nombre de billets annules.
+    @Transactional
+    public int cancelForBooking(Long bookingId) {
+        int cancelled = 0;
+        for (Ticket ticket : repo.findByBookingId(bookingId)) {
+            if (ticket.getStatus() == TicketStatus.VALID) {
+                ticket.cancel();
+                repo.save(ticket);
+                cancelled++;
+            }
+        }
+        if (cancelled > 0) {
+            log.info("{} billet(s) annule(s) pour la reservation {}", cancelled, bookingId);
+        }
+        return cancelled;
+    }
+
     @Transactional(readOnly = true)
     public List<Ticket> mine(String ownerId) {
         return repo.findByOwnerIdOrderByIssuedAtDesc(ownerId);
