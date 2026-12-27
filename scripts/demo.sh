@@ -246,7 +246,41 @@ check "Telegram : sans secret" 401 "$(http -X POST -H "$J" --data '{"update_id":
 check "assistant web : réponse avec jeton" 200 \
   "$(http -X POST -H "$C1" -H "$J" --data '{"message":"evenements a Rabat"}' "$API/assistant/chat")"
 check "assistant web : sans jeton" 401 "$(http -X POST -H "$J" --data '{"message":"bonjour"}' "$API/assistant/chat")"
-
+section "7d. Annulation d'une réservation confirmée et remboursement (FR-012)"
+wait_payment() { # idPaiement etatAttendu : attend 20 s au plus
+  local i s
+  for i in $(seq 1 20); do
+    s=$(curl -gs -H "$C1" "$API/payments/$1" | status_of)
+    if [ "$s" = "$2" ]; then echo "$s"; return; fi
+    sleep 1
+  done
+  echo "$s"
+}
+wait_ticket_status() { # idReservation etatAttendu : attend 20 s au plus
+  local i s
+  for i in $(seq 1 20); do
+    s=$(curl -gs -H "$C1" "$API/tickets/booking/$1" | status_of)
+    if [ "$s" = "$2" ]; then echo "$s"; return; fi
+    sleep 1
+  done
+  echo "$s"
+}
+R=$(create_booking 2 1 "demo-e-$RANDOM$RANDOM")
+RID=$(echo "$R" | id_of)
+RPID=$(echo "$R" | sed -E 's/.*"paymentId":([0-9]+).*/\1/')
+if is_number "$RID" && is_number "$RPID"; then
+  curl -gs -o /dev/null -X POST -H "$C1" -H "$J" --data '{"outcome":"SUCCESS"}' "$API/payments/$RPID/simulate"
+  check "réservation confirmée avant annulation" CONFIRMED "$(wait_booking "$RID" CONFIRMED)"
+  check "billet émis avant annulation" 1 "$(wait_tickets "$RID" 1)"
+  check "annulation d'une réservation confirmée" CANCELLED \
+    "$(curl -gs -X POST -H "$C1" "$API/bookings/$RID/cancel" | status_of)"
+  check "paiement remboursé (événement Kafka)" REFUNDED "$(wait_payment "$RPID" REFUNDED)"
+  check "billet annulé (événement Kafka)" CANCELLED "$(wait_ticket_status "$RID" CANCELLED)"
+  check "notification de remboursement reçue" found "$(wait_notification "$RID" PaymentRefunded)"
+  check "seconde annulation refusée" 409 "$(http -X POST -H "$C1" "$API/bookings/$RID/cancel")"
+else
+  ko "réservation payante pour le remboursement non créée : $R"
+fi
 section "8. Documentation OpenAPI des services"
 for p in 8081:customer 8082:event 8083:booking 8084:payment 8085:notification 8086:ticket 8088:assistant; do
   check "OpenAPI ${p#*:}-service" 200 "$(http "http://localhost:${p%%:*}/v3/api-docs")"

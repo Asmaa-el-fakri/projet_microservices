@@ -42,7 +42,8 @@ public class NotificationListener {
                     "${ticketflow.kafka.topics.booking-cancelled:ticketflow.booking.cancelled}",
                     "${ticketflow.kafka.topics.payment-succeeded:ticketflow.payment.succeeded}",
                     "${ticketflow.kafka.topics.payment-failed:ticketflow.payment.failed}",
-                    "${ticketflow.kafka.topics.ticket-issued:ticketflow.ticket.issued}"},
+                    "${ticketflow.kafka.topics.ticket-issued:ticketflow.ticket.issued}",
+                    "${ticketflow.kafka.topics.payment-refunded:ticketflow.payment.refunded}"},
             groupId = "${spring.kafka.consumer.group-id:notification-service}")
     public void onMessage(ConsumerRecord<String, String> record) {
         EventEnvelope envelope;

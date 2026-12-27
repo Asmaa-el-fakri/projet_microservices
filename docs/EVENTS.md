@@ -38,7 +38,8 @@ Statuts : **implémenté** (déjà publié par le code), **prévu** (pas encore 
 | `ticketflow.booking.cancelled` | booking-service | `BookingCancelled` | implémenté |
 | `ticketflow.ticket.issued` | ticket-service | `TicketIssued` | implémenté |
 | `ticketflow.notification.dlt` | notification-service | messages invalides ou illisibles | implémenté |
-
+| `ticketflow.payment.refunded` | payment-service | `PaymentRefunded` | implémenté |
+| `ticketflow.payment.refund-requested` | booking-service | `RefundRequested` | implémenté |
 ## payment-service : `ticketflow.payment.succeeded` et `ticketflow.payment.failed`
 
 | Événement | Quand | Contenu de `data` |
@@ -126,3 +127,19 @@ notification-service --ticketflow.notification.dlt--> (analyse des messages inva
 | Service ou commande dans Docker Compose | `kafka:19092` |
 
 Conteneur : `kafka`, image `apache/kafka:4.0.0`.
+
+## Annulation après paiement et remboursement (FR-012)
+
+Quand un client annule une réservation **confirmée** (jusqu'à 48 heures avant l'événement, `ticketflow.bookings.refund-deadline`), ou quand un paiement réussit **après** l'expiration ou l'annulation de sa réservation :
+
+1. booking-service publie `BookingCancelled` (raison `CUSTOMER`) **et**, si la réservation est payante, `RefundRequested` sur `ticketflow.payment.refund-requested`.
+2. payment-service consomme `RefundRequested` (groupe `payment-service`) : le paiement passe de `SUCCEEDED` à `REFUNDED` (remboursement intégral, simulé) et `PaymentRefunded` est publié sur `ticketflow.payment.refunded`. Idempotent : un paiement déjà remboursé ou pas réussi ne change pas ; la réservation et le client doivent correspondre au paiement.
+3. ticket-service consomme `BookingCancelled` (groupe `ticket-service`) : les billets `VALID` de la réservation passent à `CANCELLED` ; un billet `USED` est conservé.
+4. notification-service consomme `PaymentRefunded` : notification « Remboursement effectué ».
+
+| Événement | Topic | Producteur | Contenu de `data` |
+|---|---|---|---|
+| `RefundRequested` | `ticketflow.payment.refund-requested` | booking-service | `bookingId`, `paymentId`, `customerRef`, `reason` (`CUSTOMER` ou `LATE_PAYMENT`) |
+| `PaymentRefunded` | `ticketflow.payment.refunded` | payment-service | `paymentId`, `bookingId`, `customerRef`, `amount`, `currency`, `reason` (vide) |
+
+Limite : sans « transactional outbox », une demande de remboursement publiée pendant une panne de Kafka est perdue (la réservation est alors annulée mais le paiement reste `SUCCEEDED`).

@@ -54,7 +54,7 @@ Aucune jointure entre bases : les services se parlent par API REST (OpenFeign, M
 - **Idempotence** : l'en-tête `Idempotency-Key` renvoie la même réservation si la requête est rejouée.
 - **Un billet par place**, avec un code de 192 bits aléatoires ; un client ne voit que ses billets (404 sinon).
 - **Notifications** : une notification par événement utile et par client ; le texte ne contient ni code de billet ni adresse e-mail ; un message invalide part dans `ticketflow.notification.dlt`.
-
+- **Annulation et remboursement** : une réservation confirmée s'annule jusqu'à 48 heures avant l'événement ; booking-service rend les places et demande le remboursement par Kafka, payment-service passe le paiement à `REFUNDED`, ticket-service annule les billets valides, notification-service prévient le client. Un paiement tardif est remboursé automatiquement.
 ## Assistant conversationnel
 
 Flux d'un message Telegram :

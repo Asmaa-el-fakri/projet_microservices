@@ -97,6 +97,14 @@ public class Booking {
         this.status = BookingStatus.EXPIRED;
     }
 
+    // Annulation d'une reservation deja confirmee (FR-012) : le remboursement est demande a part
+    public void cancelConfirmed() {
+        if (status != BookingStatus.CONFIRMED) {
+            throw new IllegalStateException("Transition impossible depuis l'etat " + status);
+        }
+        this.status = BookingStatus.CANCELLED;
+    }
+
     private void requirePending() {
         if (status != BookingStatus.PENDING_PAYMENT) {
             throw new IllegalStateException("Transition impossible depuis l'etat " + status);

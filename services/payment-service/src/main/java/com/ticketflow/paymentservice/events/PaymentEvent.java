@@ -20,6 +20,7 @@ public record PaymentEvent(
     public static final int SCHEMA_VERSION = 1;
     public static final String TYPE_SUCCEEDED = "PaymentSucceeded";
     public static final String TYPE_FAILED = "PaymentFailed";
+    public static final String TYPE_REFUNDED = "PaymentRefunded";
 
     // customerRef = "sub" du jeton Keycloak du client (identifiant opaque, pas de donnee personnelle)
     public record Data(
@@ -36,6 +37,7 @@ public record PaymentEvent(
             case SUCCEEDED -> build(p, TYPE_SUCCEEDED, null);
             case FAILED -> build(p, TYPE_FAILED, "FAILURE");
             case CANCELLED -> build(p, TYPE_FAILED, "CANCELLED");
+            case REFUNDED -> build(p, TYPE_REFUNDED, null);
             case PENDING -> throw new IllegalArgumentException(
                     "Un paiement en attente ne produit pas d'evenement");
         };

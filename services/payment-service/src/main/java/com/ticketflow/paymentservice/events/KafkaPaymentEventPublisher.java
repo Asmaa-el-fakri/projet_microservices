@@ -21,6 +21,10 @@ public class KafkaPaymentEventPublisher {
     private final String succeededTopic;
     private final String failedTopic;
 
+    // Topic des remboursements : injecte par champ pour ne pas changer le constructeur
+    @Value("${ticketflow.kafka.topics.payment-refunded:ticketflow.payment.refunded}")
+    private String refundedTopic = "ticketflow.payment.refunded";
+
     public KafkaPaymentEventPublisher(
             KafkaTemplate<String, String> kafka,
             JsonMapper json,
@@ -36,7 +40,11 @@ public class KafkaPaymentEventPublisher {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onPaymentEvent(PaymentEvent event) {
         String key = String.valueOf(event.data().bookingId());
-        String topic = PaymentEvent.TYPE_SUCCEEDED.equals(event.eventType()) ? succeededTopic : failedTopic;
+        String topic = switch (event.eventType()) {
+            case PaymentEvent.TYPE_SUCCEEDED -> succeededTopic;
+            case PaymentEvent.TYPE_REFUNDED -> refundedTopic;
+            default -> failedTopic;
+        };
         try {
             String payload = json.writeValueAsString(event);
             kafka.send(topic, key, payload).whenComplete((result, error) -> {
