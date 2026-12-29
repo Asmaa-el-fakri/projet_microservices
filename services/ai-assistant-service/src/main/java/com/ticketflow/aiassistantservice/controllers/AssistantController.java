@@ -38,7 +38,9 @@ public class AssistantController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Message trop long (" + AssistantService.MAX_MESSAGE + " caractères au plus)");
         }
-        return new ChatResponse(assistant.handle(ConversationIds.of("web", jwt.getSubject()), request.message()));
+        // Le jeton est transmis au service (outil « mes réservations ») : il n'est jamais montré au modèle
+        return new ChatResponse(assistant.handle(ConversationIds.of("web", jwt.getSubject()),
+                request.message(), jwt.getTokenValue()));
     }
 
     @PostMapping("/reset")

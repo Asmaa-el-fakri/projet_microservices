@@ -194,7 +194,16 @@ public class LocalAssistantModel implements AssistantModel {
         }
         return args;
     }
-
+    // Contraintes explicites de l'utilisateur (ville, catégorie, gratuit, prix, dates), lues par les règles.
+    // Le service les impose aux appels d'outils proposés par un modèle de langage.
+    public Map<String, Object> explicitFilters(String message) {
+        String norm = Text.normalize(message);
+        List<String> words = norm.isEmpty() ? List.of() : Arrays.asList(norm.split(" "));
+        String city = firstMatch(words, CITIES);
+        String category = firstMatch(words, CATEGORIES);
+        boolean free = words.stream().anyMatch(FREE::contains);
+        return searchArguments(message, norm, words, city, category, free);
+    }
     @Override
     public String summarize(String toolName, ToolResult result, Language lang) {
         if (result.error()) {

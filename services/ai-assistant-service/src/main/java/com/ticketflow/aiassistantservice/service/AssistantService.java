@@ -1,6 +1,9 @@
 package com.ticketflow.aiassistantservice.service;
 
 import com.ticketflow.aiassistantservice.conversation.ConversationStore;
+import com.ticketflow.aiassistantservice.llm.ActionGuard;
+import com.ticketflow.aiassistantservice.llm.LlmAssistant;
+import com.ticketflow.aiassistantservice.llm.RateLimiter;
 import com.ticketflow.aiassistantservice.mcp.McpUnavailableException;
 import com.ticketflow.aiassistantservice.mcp.ToolExecutor;
 import com.ticketflow.aiassistantservice.model.AssistantModel;
@@ -11,8 +14,10 @@ import com.ticketflow.aiassistantservice.model.ToolResult;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -25,30 +30,62 @@ public class AssistantService {
     private final AssistantModel model;
     private final ToolExecutor tools;
     private final ConversationStore store;
+    private final Optional<LlmAssistant> llm;
+    private final RateLimiter limiter;
 
+    // Sans modèle de langage ni limite : le moteur à règles seul
     public AssistantService(AssistantModel model, ToolExecutor tools, ConversationStore store) {
+        this(model, tools, store, Optional.empty(), RateLimiter.unlimited());
+    }
+
+    @Autowired
+    public AssistantService(AssistantModel model, ToolExecutor tools, ConversationStore store,
+                            Optional<LlmAssistant> llm, RateLimiter limiter) {
         this.model = model;
         this.tools = tools;
         this.store = store;
+        this.llm = llm;
+        this.limiter = limiter;
     }
 
-    // Répond à un message. Le contenu du message n'est jamais journalisé.
     public String handle(String conversationId, String message) {
+        return handle(conversationId, message, null);
+    }
+
+    // Répond à un message. bearerToken : jeton du client (canal web), null sinon. Le contenu du message et le
+    // jeton ne sont jamais journalisés.
+    public String handle(String conversationId, String message, String bearerToken) {
         String text = message == null ? "" : message.strip();
         String lower = text.toLowerCase(Locale.ROOT);
         if (lower.equals("/reset") || lower.equals("/forget")) {
-            store.reset(conversationId);
+            reset(conversationId);
             return "Contexte de la conversation effacé. / Conversation context cleared.";
         }
+        boolean command = false;
         if (lower.equals("/start")) {
             text = "bonjour";
+            command = true;
         } else if (lower.equals("/help")) {
             text = "aide";
+            command = true;
         }
         Language language = Language.detect(text);
         if (text.length() > MAX_MESSAGE) {
             return language.pick("Message trop long (" + MAX_MESSAGE + " caractères au plus).",
                     "Message too long (" + MAX_MESSAGE + " characters at most).");
+        }
+        if (!limiter.tryAcquire(conversationId)) {
+            return language.pick("Trop de messages : attends un instant avant de réécrire.",
+                    "Too many messages: please wait a moment.");
+        }
+        // Modèle de langage : jamais pour une demande d'action (FR-018) ni pour les commandes ;
+        // en cas d'échec, repli sur les règles.
+        if (llm.isPresent() && !command && !ActionGuard.requestsAction(text)) {
+            try {
+                return llm.get().answer(conversationId, text, language, bearerToken);
+            } catch (RuntimeException e) {
+                log.warn("Modèle de langage indisponible, repli sur les règles : {}", e.toString());
+            }
         }
         Decision decision = model.decide(text, language, store.lastEventIds(conversationId));
         return switch (decision) {
@@ -59,6 +96,7 @@ public class AssistantService {
 
     public void reset(String conversationId) {
         store.reset(conversationId);
+        llm.ifPresent(l -> l.forget(conversationId));
     }
 
     // Le modèle propose, l'application décide : seuls les outils de la liste blanche sont exécutés.
