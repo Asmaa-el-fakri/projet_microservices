@@ -33,7 +33,7 @@ class AssistantControllerTest {
 
     @Test
     void chatAnswersWithTheConversationOfTheTokenOwner() {
-        when(assistant.handle(ConversationIds.of("web", "user-1"), "bonjour")).thenReturn("Salut");
+        when(assistant.handle(ConversationIds.of("web", "user-1"), "bonjour", "tok")).thenReturn("Salut");
 
         AssistantController.ChatResponse r =
                 controller.chat(new AssistantController.ChatRequest("bonjour"), jwt);

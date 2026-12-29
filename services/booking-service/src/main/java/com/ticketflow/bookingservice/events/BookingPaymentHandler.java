@@ -68,7 +68,8 @@ public class BookingPaymentHandler {
     private void requestRefundIfPaidTooLate(Booking booking, Long paymentId, boolean succeeded) {
         boolean closed = booking.getStatus() == BookingStatus.EXPIRED
                 || booking.getStatus() == BookingStatus.CANCELLED;
-        if (succeeded && closed && booking.getPaymentId() != null && booking.getPaymentId().equals(paymentId)) {
+        // paymentId absent : booking-service s'est arrêté entre la création du paiement et son enregistrement
+        if (succeeded && closed && (booking.getPaymentId() == null || booking.getPaymentId().equals(paymentId))) {
             events.publishEvent(new RefundRequest(booking.getId(), paymentId, booking.getOwnerId(), "LATE_PAYMENT"));
             log.warn("Paiement {} recu pour la reservation {} deja {} : remboursement demande",
                     paymentId, booking.getId(), booking.getStatus());

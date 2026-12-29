@@ -107,6 +107,7 @@ services:
       # Valeurs de démonstration (fictives). Pour les changer : MCP_API_KEY et TELEGRAM_WEBHOOK_SECRET dans infra/.env
       TICKETFLOW_MCP_API_KEY: ${MCP_API_KEY:-demo-mcp-key}
       TICKETFLOW_TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-demo-telegram-secret}
+      TICKETFLOW_ASSISTANT_MODEL: ${ASSISTANT_MODEL:-local}
     ports:
       - "127.0.0.1:8088:8088"
 

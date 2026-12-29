@@ -11,9 +11,25 @@
 
     <artifactId>ai-assistant-service</artifactId>
     <name>ai-assistant-service</name>
-    <description>Assistant conversationnel : client MCP, modele interchangeable, webhook Telegram</description>
+    <description>Assistant conversationnel : client MCP, modele interchangeable (regles ou Spring AI), webhook Telegram</description>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>2.0.0</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-ollama</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>

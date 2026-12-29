@@ -68,6 +68,7 @@ Flux d'un message Telegram :
 
 Le modèle de langage n'a **aucun accès réseau** : il ne voit ni les services, ni les bases, ni Kafka, ni Eureka. Les demandes de réservation, de paiement ou d'annulation reçoivent un refus et un renvoi vers l'application (FR-018). Le canal web (`/api/v1/assistant/chat`) exige un jeton Keycloak ; la conversation est identifiée par une **empreinte** (SHA-256) du canal et de l'identifiant, jamais par l'identifiant brut. La mémoire ne garde que les identifiants de la dernière liste, 30 minutes ; `/reset` l'efface (FR-024). Le contenu des messages n'est jamais journalisé.
 
+Variante Spring AI (`ASSISTANT_MODEL=ollama`) : à l'étape 3, c'est un modèle Ollama local qui propose les outils, via Spring AI. Le service reste décisionnaire : seuls trois outils en lecture existent (recherche et détail d'événement par le serveur MCP, « mes réservations » par booking-service avec le jeton du client, que le modèle ne voit jamais). Les demandes d'action sont refusées avant le modèle, le débit est limité par conversation (20 messages par minute), et le moteur à règles prend le relais si le modèle ne répond pas.
 ## Sécurité
 
 - Jeton Keycloak (JWT) validé au Gateway **et** dans chaque service (défense en profondeur).

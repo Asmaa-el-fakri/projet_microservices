@@ -84,7 +84,11 @@ Pour créer des événements de test : `bash scripts/seed-events.sh`.
 ### Tester l'assistant par Telegram, sans bot réel
 
 Le webhook répond dans sa propre réponse HTTP : un `curl` suffit (secret par défaut `demo-telegram-secret`).
+### Assistant avec un vrai modèle de langage (facultatif)
 
+1. Installer Ollama (ollama.com), puis `ollama pull qwen2.5:3b`.
+2. Créer `infra/.env` avec la ligne `ASSISTANT_MODEL=ollama`, puis `docker compose -f infra/docker-compose.yml up -d ai-assistant-service`.
+3. Poser des questions dans la page « Assistant ». Sans Ollama, l'assistant utilise ses règles.
 ```bash
 curl -s -X POST http://localhost:8080/webhooks/telegram \
   -H 'Content-Type: application/json' -H 'X-Telegram-Bot-Api-Secret-Token: demo-telegram-secret' \
@@ -98,6 +102,7 @@ Pour un vrai bot : exposer le Gateway en HTTPS, puis appeler `setWebhook` de l'A
 - `docs/ARCHITECTURE.md` : architecture réalisée, règles métier, assistant, sécurité
 - `docs/EVENTS.md` : contrat des événements Kafka
 - `docs/LIMITES.md` : limites connues et perspectives
+- `docs/SAGA.md` : saga de réservation (chorégraphie, compensations) et idempotence
 - Documentation OpenAPI de chaque service : `http://localhost:<port>/swagger-ui/index.html`
 
 ## Tests
