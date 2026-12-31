@@ -78,8 +78,20 @@ public class AssistantService {
             return language.pick("Trop de messages : attends un instant avant de réécrire.",
                     "Too many messages: please wait a moment.");
         }
-        // Modèle de langage : jamais pour une demande d'action (FR-018) ni pour les commandes ;
-        // en cas d'échec, repli sur les règles.
+        Decision rules = model.decide(text, language, store.lastEventIds(conversationId));
+        return switch (rules) {
+            // Le modèle propose, le service décide : une demande de catalogue que les règles comprennent
+            // (ville, catégorie, gratuit, prix, dates, numéro d'événement) est exécutée directement, de façon
+            // déterministe. Un petit modèle de langage oublie des filtres ou répond de mémoire.
+            case Decision.CallTool call -> execute(conversationId, call, language);
+            case Decision.Reply reply -> otherwise(conversationId, text, language, bearerToken, command, reply);
+        };
+    }
+
+    // Tout le reste (réservations de l'utilisateur, questions libres, salutations) : modèle de langage s'il est
+    // actif, sauf commande ou demande d'action (FR-018). S'il échoue, réponse des règles.
+    private String otherwise(String conversationId, String text, Language language, String bearerToken,
+                             boolean command, Decision.Reply rulesReply) {
         if (llm.isPresent() && !command && !ActionGuard.requestsAction(text)) {
             try {
                 return llm.get().answer(conversationId, text, language, bearerToken);
@@ -87,11 +99,7 @@ public class AssistantService {
                 log.warn("Modèle de langage indisponible, repli sur les règles : {}", e.toString());
             }
         }
-        Decision decision = model.decide(text, language, store.lastEventIds(conversationId));
-        return switch (decision) {
-            case Decision.Reply reply -> reply.text();
-            case Decision.CallTool call -> execute(conversationId, call, language);
-        };
+        return rulesReply.text();
     }
 
     public void reset(String conversationId) {
