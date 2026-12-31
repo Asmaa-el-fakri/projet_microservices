@@ -17,8 +17,12 @@ import com.ticketflow.aiassistantservice.mcp.ToolExecutor;
 import com.ticketflow.aiassistantservice.model.AssistantModel;
 import com.ticketflow.aiassistantservice.model.Decision;
 import com.ticketflow.aiassistantservice.model.Language;
+import com.ticketflow.aiassistantservice.model.ToolNames;
+import com.ticketflow.aiassistantservice.model.ToolResult;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +31,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class AssistantServiceLlmTest {
+
+    private static final String FREE_TEXT = "je cherche quelque chose pour mon fils";
 
     @Mock
     AssistantModel model;
@@ -45,22 +51,37 @@ class AssistantServiceLlmTest {
     }
 
     @Test
-    void aNormalQuestionGoesToTheLanguageModelWithTheUserToken() {
-        when(llm.answer("c1", "événements à Rabat", Language.FR, "tok")).thenReturn("Voici");
+    void aCatalogueRequestUnderstoodByTheRulesNeverReachesTheLanguageModel() {
+        Map<String, Object> args = Map.of("city", "Rabat");
+        when(model.decide(eq("événements à Rabat"), eq(Language.FR), anyList()))
+                .thenReturn(new Decision.CallTool(ToolNames.SEARCH, args));
+        ToolResult result = new ToolResult(false, "x", Map.of("events", List.of(Map.of("id", 2))));
+        when(tools.call(ToolNames.SEARCH, args)).thenReturn(result);
+        when(model.summarize(ToolNames.SEARCH, result, Language.FR)).thenReturn("Voici");
 
         String answer = service(0).handle("c1", "événements à Rabat", "tok");
 
         assertThat(answer).isEqualTo("Voici");
-        verifyNoInteractions(model);
+        assertThat(store.lastEventIds("c1")).containsExactly(2L);
+        verifyNoInteractions(llm);
     }
 
     @Test
-    void fallsBackToTheRulesWhenTheLanguageModelFails() {
-        when(llm.answer(any(), any(), any(), any())).thenThrow(new LlmUnavailableException(null));
-        when(model.decide(eq("événements à Rabat"), eq(Language.FR), anyList()))
-                .thenReturn(new Decision.Reply("Règles"));
+    void aMessageTheRulesDoNotUnderstandGoesToTheLanguageModelWithTheUserToken() {
+        when(model.decide(eq(FREE_TEXT), eq(Language.FR), anyList())).thenReturn(new Decision.Reply("Règles"));
+        when(llm.answer("c1", FREE_TEXT, Language.FR, "tok")).thenReturn("Voici");
 
-        String answer = service(0).handle("c1", "événements à Rabat", null);
+        String answer = service(0).handle("c1", FREE_TEXT, "tok");
+
+        assertThat(answer).isEqualTo("Voici");
+    }
+
+    @Test
+    void fallsBackToTheRulesReplyWhenTheLanguageModelFails() {
+        when(model.decide(eq(FREE_TEXT), eq(Language.FR), anyList())).thenReturn(new Decision.Reply("Règles"));
+        when(llm.answer(any(), any(), any(), any())).thenThrow(new LlmUnavailableException(null));
+
+        String answer = service(0).handle("c1", FREE_TEXT, null);
 
         assertThat(answer).isEqualTo("Règles");
     }
@@ -78,11 +99,12 @@ class AssistantServiceLlmTest {
 
     @Test
     void aRateLimitedUserGetsAMessageWithoutAnyModelCall() {
+        when(model.decide(any(), any(), anyList())).thenReturn(new Decision.Reply("Règles"));
         when(llm.answer(any(), any(), any(), any())).thenReturn("Voici");
         AssistantService limited = service(1);
 
-        limited.handle("c1", "événements à Rabat", null);
-        String second = limited.handle("c1", "événements à Rabat", null);
+        limited.handle("c1", FREE_TEXT, null);
+        String second = limited.handle("c1", FREE_TEXT, null);
 
         assertThat(second).contains("Trop de messages");
         verify(llm, times(1)).answer(any(), any(), any(), any());
