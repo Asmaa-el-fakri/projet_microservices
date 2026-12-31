@@ -1,0 +1,8 @@
+spring:
+  application:
+    name: mcp-tool-server
+  config:
+    import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
+  cloud:
+    config:
+      label: main

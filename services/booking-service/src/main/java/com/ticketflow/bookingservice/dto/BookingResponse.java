@@ -7,17 +7,16 @@ import java.time.Instant;
 
 public record BookingResponse(
         Long id,
-        Long customerId,
         Long eventId,
         int quantity,
         BigDecimal unitPrice,
         BigDecimal totalPrice,
         BookingStatus status,
+        Long paymentId,
         Instant createdAt) {
 
     public static BookingResponse from(Booking b) {
-        return new BookingResponse(b.getId(), b.getCustomerId(), b.getEventId(),
-                b.getQuantity(), b.getUnitPrice(), b.getTotalPrice(),
-                b.getStatus(), b.getCreatedAt());
+        return new BookingResponse(b.getId(), b.getEventId(), b.getQuantity(), b.getUnitPrice(),
+                b.getTotalPrice(), b.getStatus(), b.getPaymentId(), b.getCreatedAt());
     }
 }

@@ -66,6 +66,16 @@ public class Payment {
         transitionTo(PaymentStatus.CANCELLED);
     }
 
+    // Seul un paiement reussi peut etre rembourse (remboursement integral, FR-012)
+    public void refund() {
+        if (status != PaymentStatus.SUCCEEDED) {
+            throw new PaymentRuleException(
+                    "Paiement " + id + " : remboursement impossible depuis l'etat " + status);
+        }
+        status = PaymentStatus.REFUNDED;
+        updatedAt = Instant.now();
+    }
+
     // Seul un paiement en attente peut changer d'etat : les etats finaux sont definitifs
     private void transitionTo(PaymentStatus target) {
         if (status != PaymentStatus.PENDING) {

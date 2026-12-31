@@ -1,4 +1,7 @@
-export const API_BASE_URL = 'http://localhost:8080/api';
+export const API_BASE_URL = 'http://localhost:8080/api/v1';
+
+// Mode démonstration : affiche les boutons de paiement simulé (à désactiver en production)
+export const DEMO_PAYMENT = true;
 
 // Keycloak (realm importé depuis infra/keycloak/ticketflow-realm.json)
 export const KEYCLOAK_URL = 'http://localhost:8180';
